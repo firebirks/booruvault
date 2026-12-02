@@ -12,6 +12,8 @@ import io.github.firebirks.booruvault.vault.crypto.fromBase64
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
+import io.github.firebirks.booruvault.util.Problem
+import io.github.firebirks.booruvault.util.ProblemException
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.toBase64
 import kotlinx.coroutines.CompletableDeferred
@@ -743,6 +745,24 @@ class VaultTest {
         vault.reread()
         assertEquals(VaultState.Locked, vault.state.value)
         assertTrue(vault.unlock("first".toCharArray()))
+    }
+
+    @Test
+    fun metadataNoRestoreWouldTakeIsRefusedAtCommit() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        val store = VaultStore(root, vault, json, scope)
+        val id = store.newId()
+        val size = store.writeMedia(id) { it.write(byteArrayOf(1, 2, 3)) }
+        val tags = List(20_000) { "t".repeat(200) + it }
+        try {
+            store.commit(VaultItem(id = id, addedAt = 0, fileName = "a", mimeType = "image/png", size = size, tags = tags))
+            fail("metadata over what a restore takes must not be committed")
+        } catch (e: ProblemException) {
+            assertEquals(Problem.Code.BAD_RESPONSE, e.problem.code)
+        }
+        assertFalse(File(root, "meta/$id").exists())
     }
 
     private suspend fun add(store: VaultStore, data: ByteArray, name: String, postId: Long? = null) {

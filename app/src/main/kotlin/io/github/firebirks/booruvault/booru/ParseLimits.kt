@@ -98,3 +98,40 @@ internal fun <T> readPage(read: () -> T): T = synchronized(pageLock) {
         throw BooruFormatException(Problem.Code.BAD_RESPONSE, e)
     }
 }
+
+/** The most tags kept of a post: real ones carry a few hundred at most. */
+const val MAX_POST_TAGS = 1_000
+
+/** The longest tag kept: the boorus themselves refuse names far shorter. */
+const val MAX_TAG_LENGTH = 200
+
+/** The longest address, or other text of a site's, kept of a post. */
+const val MAX_POST_TEXT = 8_192
+
+/**
+ * [this] with no more of the site's text than a post needs. What is kept goes into the vault's
+ * metadata when the post is saved, and into the info sheet and the filters before that: a site
+ * could otherwise send a post with megabytes of tags, which every later screen would carry and no
+ * backup holding it would restore. Tags too long are left out rather than cut, which would make
+ * them other tags; addresses too long are left out too, and a cut one would lead nowhere.
+ */
+fun Post.bounded(): Post {
+    val keptTags = if (tags.size <= MAX_POST_TAGS && tags.all { it.name.length <= MAX_TAG_LENGTH }) {
+        tags
+    } else {
+        tags.asSequence().filter { it.name.length <= MAX_TAG_LENGTH }.take(MAX_POST_TAGS).toList()
+    }
+    val texts = listOf(previewUrl, sampleUrl, fileUrl, md5, source, postUrl, fileExt)
+    if (keptTags === tags && texts.all { (it?.length ?: 0) <= MAX_POST_TEXT }) return this
+    fun String?.kept() = this?.takeIf { it.length <= MAX_POST_TEXT }
+    return copy(
+        previewUrl = previewUrl.kept(),
+        sampleUrl = sampleUrl.kept(),
+        fileUrl = fileUrl.kept(),
+        md5 = md5.kept(),
+        source = source.kept(),
+        postUrl = postUrl.kept().orEmpty(),
+        fileExt = fileExt.kept() ?: "bin",
+        tags = keptTags,
+    )
+}
