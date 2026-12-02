@@ -203,7 +203,7 @@ suspend fun Call.Factory.getText(request: Request, json: Json): String = withCon
         if (!it.isSuccessful) {
             // Danbooru and Moebooru explain refusals in a JSON body; that beats a status code.
             val detail = runCatching {
-                json.parseToJsonElement(body).obj()?.let { o -> o.str("message") ?: o.str("reason") }
+                json.parseAnswer(body).obj()?.let { o -> o.str("message") ?: o.str("reason") }
             }.getOrNull()
             if (detail != null && it.code in setOf(400, 403, 410, 422)) {
                 throw BooruHttpException(it.code, Problem(Problem.Code.SITE_MESSAGE, detail))
@@ -249,11 +249,7 @@ suspend fun Call.Factory.getJson(request: Request, json: Json): JsonElement? {
         // Gelbooru forks answer errors as a bare JSON string.
         throw BooruHttpException(401, Problem(Problem.Code.SITE_MESSAGE, trimmed.trim('"').ifBlank { null }))
     }
-    return try {
-        json.parseToJsonElement(trimmed)
-    } catch (e: Exception) {
-        throw BooruFormatException(Problem.Code.BAD_RESPONSE, e)
-    }
+    return json.parseAnswer(trimmed)
 }
 
 /**

@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
 /** Shimmie2 sites (rule34.paheal and many small boorus), read through their web pages. */
@@ -24,13 +23,14 @@ class ShimmieApi(source: BooruSource, client: Call.Factory, json: Json) : BaseBo
             // Past the last page Shimmie answers 404 with "No posts matched".
             if (e.code == 404) return emptyList() else throw e
         }
-        return ShimmieHtml.parseList(html, url.toString(), source.id)
+        return readPage { ShimmieHtml.parseList(html, url.toString(), source.id) }
     }
 
     override suspend fun resolve(post: Post): Post {
         if (!post.needsResolve) return post
         val url = post.postUrl.toHttpUrlOrNull() ?: throw BooruException(Problem.Code.BAD_URL, post.postUrl)
-        return ShimmieHtml.parsePost(getHtml(url), post.postUrl, post)
+        val html = getHtml(url)
+        return readPage { ShimmieHtml.parsePost(html, post.postUrl, post) }
     }
 
     /** `{"tag": count}` on most versions, `{"tag": {"count": n}}` on newer ones. */
@@ -50,7 +50,7 @@ class ShimmieApi(source: BooruSource, client: Call.Factory, json: Json) : BaseBo
 
 object ShimmieHtml {
     fun parseList(html: String, pageUrl: String, sourceId: String): List<Post> {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         return doc.select("div.shm-thumb[data-post-id], a.shm-thumb[data-post-id]").mapNotNull { thumb(it, sourceId) }
     }
 
@@ -85,7 +85,7 @@ object ShimmieHtml {
     }
 
     fun parsePost(html: String, pageUrl: String, post: Post): Post {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         val main = doc.selectFirst("#main_image")
         val file = when {
             main == null -> null
