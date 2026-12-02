@@ -118,6 +118,15 @@ class HtmlParsingTest {
         assertEquals(MediaKind.VIDEO, resolved.kind)
     }
 
+    @Test(timeout = 5_000)
+    fun `a Shimmie title of digits is read in linear time`() {
+        val html = "<div class='shm-thumb' data-post-id='1'><a class='shm-thumb-link' href='/post/view/1'>" +
+            "<img title='${"9".repeat(200_000)} 1234567x89 Tag 640x480 // 1KB // jpg' src='/t.jpg'></a></div>"
+        val post = ShimmieHtml.parseList(html, "https://shimmie.example.net/post/list/1", "s").single()
+        assertEquals(640, post.width)
+        assertEquals(480, post.height)
+    }
+
     @Test
     fun shimmieListAndPost() {
         val posts = ShimmieHtml.parseList(shimmieList, "https://shimmie.example.net/post/list/1", "s")

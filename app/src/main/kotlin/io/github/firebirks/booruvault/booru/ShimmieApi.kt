@@ -49,6 +49,10 @@ class ShimmieApi(source: BooruSource, client: Call.Factory, json: Json) : BaseBo
 }
 
 object ShimmieHtml {
+    // Bounded on both sides: with `\d+` a title of many digits and no `x` took time that grew
+    // with the square of its length, and a page's thumbnails could keep a thread busy for hours.
+    private val DIMENSIONS = Regex("(?<!\\d)(\\d{1,6})x(\\d{1,6})(?!\\d)")
+
     fun parseList(html: String, pageUrl: String, sourceId: String): List<Post> {
         val doc = parsePage(html, pageUrl)
         return doc.select("div.shm-thumb[data-post-id], a.shm-thumb[data-post-id]").mapNotNull { thumb(it, sourceId) }
@@ -59,7 +63,7 @@ object ShimmieHtml {
         val link = if (el.tagName() == "a") el else el.selectFirst("a.shm-thumb-link") ?: el.selectFirst("a[href*=/post/view/]") ?: return null
         val img = el.selectFirst("img")
         val title = img?.attr("title").orEmpty()
-        val dims = Regex("(\\d+)x(\\d+)").find(title)
+        val dims = DIMENSIONS.find(title)
         val ext = Mimes.extension(el.attr("data-mime"))
             ?: Regex("//\\s*([a-z0-9]{2,5})\\b").findAll(title).lastOrNull()?.groupValues?.get(1)
             ?: "jpg"
