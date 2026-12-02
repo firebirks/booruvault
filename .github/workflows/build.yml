@@ -5,8 +5,8 @@ on:
     branches: [main]
   pull_request:
 
-# Actions are pinned to the commit of the release named beside each, and fdroidserver to its
-# version: a tag can be moved to other code, a commit cannot.
+# Actions are pinned to the commit of the release named beside each: a tag can be moved to other
+# code, a commit cannot.
 jobs:
   build:
     runs-on: ubuntu-24.04
