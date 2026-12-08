@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
@@ -9,7 +10,7 @@ import org.junit.Test
 
 /** A lock that finds the screen stopped closes it; one the user watches happen does not. */
 class CloseOnLockTest {
-    private val unlocked = EcKeys.generate().let { VaultState.Unlocked(VaultKeys(Recipient.fromEncoded(it.public.encoded), it.private)) }
+    private val unlocked = EcKeys.generate(EcCurve.P256).let { VaultState.Unlocked(VaultKeys(Recipient.fromEncoded(it.public.encoded), it.private)) }
 
     @Test
     fun aLockWhileTheScreenIsStoppedClosesIt() {

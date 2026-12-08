@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
@@ -18,7 +19,7 @@ class SealedJsonTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val pair = EcKeys.generate()
+    private val pair = EcKeys.generate(EcCurve.P256)
     private val keys = VaultKeys(Recipient.fromEncoded(pair.public.encoded), pair.private)
 
     @Test

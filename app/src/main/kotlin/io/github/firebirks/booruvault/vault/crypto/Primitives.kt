@@ -3,6 +3,7 @@ package io.github.firebirks.booruvault.vault.crypto
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -10,7 +11,13 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.EllipticCurve
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -103,7 +110,7 @@ object EciesBox {
     private val INFO = "BooruVault key box v1".toByteArray()
 
     fun seal(recipient: Recipient, plaintext: ByteArray, aad: ByteArray): ByteArray {
-        val ephemeral = EcKeys.generate()
+        val ephemeral = EcKeys.generate(EcCurve.P256)
         val ephemeralKey = ephemeral.public.encoded
         val key = boxKey(EcKeys.agree(ephemeral.private, recipient.key), ephemeralKey, recipient)
         val box = try {
@@ -121,7 +128,7 @@ object EciesBox {
         val length = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
         if (length !in 1..512 || blob.size < 2 + length) throw GeneralSecurityException("bad box")
         val ephemeralKey = blob.copyOfRange(2, 2 + length)
-        val key = boxKey(EcKeys.agree(keys.privateKey, EcKeys.publicKey(ephemeralKey)), ephemeralKey, keys.recipient)
+        val key = boxKey(EcKeys.agree(keys.privateKey, EcKeys.legacyP256PublicKey(ephemeralKey)), ephemeralKey, keys.recipient)
         return try {
             Aead.open(key, blob.copyOfRange(2 + length, blob.size), aad + ephemeralKey)
         } finally {
@@ -136,17 +143,46 @@ object EciesBox {
     }
 }
 
-/** P-256 key handling for the vault's sealing key pair. */
+/** The two named curves the vault uses, with the size of a canonical uncompressed X.509 public key on each. */
+enum class EcCurve(val jcaName: String, val spkiBytes: Int) {
+    P256("secp256r1", 91),
+    P384("secp384r1", 120);
+
+    /** The curve's parameters, taken once from a key the platform generates on it. */
+    internal val params: ECParameterSpec by lazy {
+        KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec(jcaName), secureRandom)
+        }.generateKeyPair().let { (it.public as ECPublicKey).params }
+    }
+}
+
+/** EC key handling for the vault's key pairs, strict about which curve a key is on. */
 object EcKeys {
-    fun generate(): KeyPair = KeyPairGenerator.getInstance("EC").apply {
-        initialize(ECGenParameterSpec("secp256r1"), secureRandom)
+    fun generate(curve: EcCurve): KeyPair = KeyPairGenerator.getInstance("EC").apply {
+        initialize(ECGenParameterSpec(curve.jcaName), secureRandom)
     }.generateKeyPair()
 
-    fun publicKey(x509: ByteArray): PublicKey =
-        KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(x509))
+    /**
+     * The canonical named-curve uncompressed X.509 encoding of a point of [curve], byte for byte:
+     * on the curve and not the identity. Anything else throws [GeneralSecurityException].
+     */
+    fun publicKey(x509: ByteArray, curve: EcCurve): ECPublicKey {
+        if (x509.size != curve.spkiBytes) throw InvalidKeyException("unexpected public key length")
+        val key = decodePublic(x509, curve)
+        if (!key.encoded.contentEquals(x509)) throw InvalidKeyException("public key is not canonical")
+        return key
+    }
 
-    fun privateKey(pkcs8: ByteArray): PrivateKey =
-        KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
+    /** For what 0.7.x wrote: any encoding the platform decodes, but still refused off P-256 or off the curve. */
+    fun legacyP256PublicKey(x509: ByteArray): ECPublicKey = decodePublic(x509, EcCurve.P256)
+
+    /** Refuses a key on another curve. */
+    fun privateKey(pkcs8: ByteArray, curve: EcCurve): PrivateKey {
+        val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
+        val params = (key as? ECPrivateKey)?.params ?: throw InvalidKeyException("not an EC private key")
+        if (!sameCurve(params, curve.params)) throw InvalidKeyException("private key is on another curve")
+        return key
+    }
 
     fun agree(privateKey: PrivateKey, publicKey: PublicKey): ByteArray =
         KeyAgreement.getInstance("ECDH").run {
@@ -157,15 +193,38 @@ object EcKeys {
 
     /**
      * Whether [publicKey] is [privateKey]'s, without reaching into either: ECDH with a throwaway
-     * pair agrees from both sides only when the two belong together.
+     * pair on [publicKey]'s own curve agrees from both sides only when the two belong together.
      */
-    fun isPair(privateKey: PrivateKey, publicKey: PublicKey): Boolean {
-        val probe = generate()
+    fun isPair(privateKey: PrivateKey, publicKey: ECPublicKey): Boolean {
+        val probe = KeyPairGenerator.getInstance("EC").apply { initialize(publicKey.params, secureRandom) }.generateKeyPair()
         val fromPrivate = agree(privateKey, probe.public)
         val fromPublic = agree(probe.private, publicKey)
         val same = MessageDigest.isEqual(fromPrivate, fromPublic)
         fromPrivate.fill(0)
         fromPublic.fill(0)
         return same
+    }
+
+    private fun decodePublic(x509: ByteArray, curve: EcCurve): ECPublicKey {
+        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(x509)) as? ECPublicKey
+            ?: throw InvalidKeyException("not an EC public key")
+        if (!sameCurve(key.params, curve.params)) throw InvalidKeyException("public key is on another curve")
+        requireOnCurve(key.w, curve.params.curve)
+        return key
+    }
+
+    private fun sameCurve(a: ECParameterSpec, b: ECParameterSpec) =
+        a.curve == b.curve && a.generator == b.generator && a.order == b.order && a.cofactor == b.cofactor
+
+    /** `0 <= x, y < p` and `y^2 = x^3 + ax + b (mod p)`; the identity is refused. */
+    private fun requireOnCurve(point: ECPoint, curve: EllipticCurve) {
+        if (point == ECPoint.POINT_INFINITY) throw InvalidKeyException("public key is the identity")
+        val p = (curve.field as? ECFieldFp)?.p ?: throw InvalidKeyException("not a prime field")
+        val x = point.affineX
+        val y = point.affineY
+        if (x.signum() < 0 || y.signum() < 0 || x >= p || y >= p) throw InvalidKeyException("coordinate out of range")
+        val left = y.multiply(y).mod(p)
+        val right = x.multiply(x).multiply(x).add(curve.a.multiply(x)).add(curve.b).mod(p)
+        if (left != right) throw InvalidKeyException("point is not on the curve")
     }
 }

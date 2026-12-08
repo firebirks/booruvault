@@ -381,7 +381,7 @@ class VaultTest {
         // Someone with write access swaps the public key for their own, keeping the wrapped private key.
         val headerFile = File(root, "vault.json")
         val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
-        val foreign = io.github.firebirks.booruvault.vault.crypto.EcKeys.generate().public.encoded
+        val foreign = io.github.firebirks.booruvault.vault.crypto.EcKeys.generate(io.github.firebirks.booruvault.vault.crypto.EcCurve.P256).public.encoded
         headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(publicKey = foreign.toBase64())))
 
         val reopened = VaultManager(root, json)

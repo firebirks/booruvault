@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
@@ -12,7 +13,7 @@ import kotlin.concurrent.thread
 
 /** Keys swapped in by a password change or the end of re-keying never reopen a vault that locked. */
 class VaultStateTest {
-    private fun open() = EcKeys.generate().let { VaultState.Unlocked(VaultKeys(Recipient.fromEncoded(it.public.encoded), it.private)) }
+    private fun open() = EcKeys.generate(EcCurve.P256).let { VaultState.Unlocked(VaultKeys(Recipient.fromEncoded(it.public.encoded), it.private)) }
 
     @Test
     fun keysSwappedInWhileTheVaultLocksLeaveItLocked() {

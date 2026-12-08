@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.Aead
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.EciesBox
 import io.github.firebirks.booruvault.vault.crypto.FileLocks
@@ -166,7 +167,7 @@ class VaultManager(
     suspend fun create(password: CharArray, kdf: KdfParams = Kdf.newParams()) = mutex.withLock {
         withContext(Dispatchers.Default) {
             check(header == null && !headerFile.exists()) { "vault already exists" }
-            val pair = EcKeys.generate()
+            val pair = EcKeys.generate(EcCurve.P256)
             val pkcs8 = pair.private.encoded
             val kek = try {
                 derive(password, kdf)
@@ -231,12 +232,12 @@ class VaultManager(
             }
             val oldPkcs8 = unwrapWithPassword(current, old) ?: return@withContext false.also { Secrets.wipe(new) }
             val oldKeys = try {
-                withRetired(current, VaultKeys(Recipient.fromEncoded(current.publicKey.fromBase64()), EcKeys.privateKey(oldPkcs8)))
+                withRetired(current, VaultKeys(Recipient.fromEncoded(current.publicKey.fromBase64()), EcKeys.privateKey(oldPkcs8, EcCurve.P256)))
             } finally {
                 oldPkcs8.fill(0)
             }
             if (!EcKeys.isPair(oldKeys.privateKey, oldKeys.recipient.key)) throw VaultHeaderException()
-            val pair = EcKeys.generate()
+            val pair = EcKeys.generate(EcCurve.P256)
             val recipient = Recipient.fromEncoded(pair.public.encoded)
             val kdf = Kdf.newParams()
             val kek = try {
@@ -314,7 +315,7 @@ class VaultManager(
                 return@mapNotNull null
             }
             val pair = try {
-                VaultKeys(Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8))
+                VaultKeys(Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
             } finally {
                 pkcs8.fill(0)
             }
@@ -441,7 +442,7 @@ class VaultManager(
      */
     private fun finishUnlock(current: VaultHeader, pkcs8: ByteArray, locksBefore: Int) {
         val privateKey = try {
-            EcKeys.privateKey(pkcs8)
+            EcKeys.privateKey(pkcs8, EcCurve.P256)
         } finally {
             pkcs8.fill(0)
         }

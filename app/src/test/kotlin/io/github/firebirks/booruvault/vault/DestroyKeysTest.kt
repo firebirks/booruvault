@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
@@ -30,7 +31,7 @@ class DestroyKeysTest {
         override fun getEncoded() = ByteArray(0)
     }
 
-    private val recipient = Recipient.fromEncoded(EcKeys.generate().public.encoded)
+    private val recipient = Recipient.fromEncoded(EcKeys.generate(EcCurve.P256).public.encoded)
 
     @Test
     fun theCurrentKeyAndEveryRetiredOneAreAskedToWipeThemselves() {

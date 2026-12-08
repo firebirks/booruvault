@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
@@ -23,7 +24,7 @@ class SealedFormatTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val pair = EcKeys.generate()
+    private val pair = EcKeys.generate(EcCurve.P256)
     private val keys = VaultKeys(Recipient.fromEncoded(pair.public.encoded), pair.private)
 
     private fun seal(data: ByteArray, chunk: Int = 1024, version: Byte = SealedFormat.VERSION, quantum: Int = SealedFormat.MEDIA_QUANTUM): File {
@@ -216,7 +217,7 @@ class SealedFormatTest {
     @Test
     fun wrongKeyFails() {
         val file = seal(Random(8).nextBytes(2000))
-        val other = EcKeys.generate()
+        val other = EcKeys.generate(EcCurve.P256)
         val otherKeys = VaultKeys(Recipient.fromEncoded(other.public.encoded), other.private)
         expectFailure { SealedFile(file, otherKeys).use { it.readAll() } }
     }
@@ -234,7 +235,7 @@ class SealedFormatTest {
     fun retiredPairStillReadsAndIsReported() {
         val data = Random(11).nextBytes(5_000)
         val file = seal(data)
-        val newPair = EcKeys.generate()
+        val newPair = EcKeys.generate(EcCurve.P256)
         val newKeys = VaultKeys(Recipient.fromEncoded(newPair.public.encoded), newPair.private, retired = listOf(keys))
         SealedFile(file, newKeys).use { sealed ->
             assertArrayEquals(data, sealed.readAll())

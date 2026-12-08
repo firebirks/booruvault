@@ -13,15 +13,16 @@ import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.PrivateKey
 import java.security.PublicKey
+import java.security.interfaces.ECPublicKey
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.security.auth.Destroyable
 
 /** The vault's public key together with the exact bytes it is stored as, which feed the KDF. */
-class Recipient(val key: PublicKey, val encoded: ByteArray) {
+class Recipient(val key: ECPublicKey, val encoded: ByteArray) {
     companion object {
-        fun fromEncoded(encoded: ByteArray) = Recipient(EcKeys.publicKey(encoded), encoded)
+        fun fromEncoded(encoded: ByteArray) = Recipient(EcKeys.legacyP256PublicKey(encoded), encoded)
     }
 }
 
@@ -218,7 +219,7 @@ class SealedOutputStream(
         private set
 
     init {
-        val ephemeral = EcKeys.generate()
+        val ephemeral = EcKeys.generate(EcCurve.P256)
         header = SealedFormat.newHeader(chunkSize, ephemeral.public.encoded, version)
         streamKey = SealedFormat.streamKey(EcKeys.agree(ephemeral.private, recipient.key), header, recipient)
         out.write(header.bytes)
@@ -324,7 +325,7 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
         try {
             header = SealedFormat.readHeader(raf)
             version = header.version
-            val ephemeral = EcKeys.publicKey(header.ephemeralKey)
+            val ephemeral = EcKeys.legacyP256PublicKey(header.ephemeralKey)
             cipherChunk = header.chunkSize + SealedFormat.TAG
             fileLength = raf.length()
             val body = fileLength - header.bytes.size
