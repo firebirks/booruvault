@@ -340,6 +340,7 @@ private fun VaultSettings() {
     val rekey by container.rekeyer.progress.collectAsStateWithLifecycle()
     val held by container.rekeyer.held.collectAsStateWithLifecycle()
     val rekeyPending by container.vault.rekeyPending.collectAsStateWithLifecycle()
+    val upgradeResealing by container.vault.upgradeResealing.collectAsStateWithLifecycle()
     // A run over nothing (a vault with nothing in an older format) is no run to show.
     val run = rekey?.takeIf { it.total > 0 }
     val showHeld = held > 0 && rekeyPending
@@ -351,7 +352,8 @@ private fun VaultSettings() {
                         when (run?.kind) {
                             RekeyKind.UPGRADE -> R.string.upgrade_title
                             RekeyKind.FORMAT -> R.string.repad_title
-                            else -> R.string.rekey_title
+                            null -> if (upgradeResealing) R.string.upgrade_title else R.string.rekey_title
+                            RekeyKind.PASSWORD -> R.string.rekey_title
                         },
                     ),
                 )

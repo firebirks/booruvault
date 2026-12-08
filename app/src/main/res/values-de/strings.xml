@@ -174,7 +174,7 @@
     <string name="upgrade_password_title">Sicherheitsupdate abschließen</string>
     <string name="upgrade_password_text">Die Verschlüsselung des Tresors wird ersetzt: Die bisher verwendete Kurve P-256 ist möglicherweise nicht mehr sicher. Die neuen Schlüssel müssen mit deinem Passwort gesperrt werden, was ein Fingerabdruck nicht kann.</string>
     <string name="upgrade_password_action">Aktualisieren</string>
-    <string name="upgrade_failed">Das Update konnte nicht gespeichert werden. Es wird beim nächsten Mal versucht, wenn du das Passwort eingibst.</string>
+    <string name="upgrade_failed">Das Update konnte nicht gespeichert werden. Es wird beim nächsten Mal, wenn du das Passwort eingibst, erneut versucht.</string>
     <string name="upgrade_notice_title">Verschlüsselung aktualisiert</string>
     <string name="upgrade_notice_text">Der Tresor verschlüsselt jetzt mit P-384 und ML-KEM-1024 zusammen, statt mit P-256, das möglicherweise nicht mehr sicher ist. Seine Dateien werden im Hintergrund neu versiegelt; in den Einstellungen siehst du, wie weit das ist.</string>
     <string name="upgrade_notice_backups">Backups, die vor diesem Update erstellt wurden, verwenden noch die alte Verschlüsselung. Erstelle nach dem Neuversiegeln ein neues Backup und lösche die alten.</string>

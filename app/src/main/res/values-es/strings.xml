@@ -182,7 +182,7 @@
     <string name="upgrade_password_action">Actualizar</string>
     <string name="upgrade_failed">No se pudo guardar la actualización. Se volverá a intentar la próxima vez que introduzcas la contraseña.</string>
     <string name="upgrade_notice_title">Cifrado actualizado</string>
-    <string name="upgrade_notice_text">La bóveda ahora se cifra con P-384 y ML-KEM-1024 a la vez, en lugar de P-256, que puede que ya no sea seguro. Sus archivos se están volviendo a sellar en segundo plano; Ajustes muestra cuánto falta.</string>
+    <string name="upgrade_notice_text">La bóveda ahora se cifra con P-384 y ML-KEM-1024 a la vez, en lugar de P-256, que puede que ya no sea seguro. Sus archivos se están resellando en segundo plano; Ajustes muestra cuánto falta.</string>
     <string name="upgrade_notice_backups">Las copias de seguridad hechas antes de esta actualización aún usan el cifrado antiguo. Cuando termine el resellado, haz una copia nueva y elimina las antiguas.</string>
     <string name="upgrade_notice_biometric">El desbloqueo biométrico se desactivó, ya que contenía la clave antigua.</string>
     <string name="upgrade_title">Resellando la bóveda con su nuevo cifrado</string>

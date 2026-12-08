@@ -265,14 +265,22 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val wrongPassword = stringResource(R.string.password_wrong)
     val failed = stringResource(R.string.upgrade_failed)
+    val headerMismatch = stringResource(R.string.vault_header_mismatch)
 
     fun submit() {
         if (password.isEmpty() || working) return
         working = true
         error = null
         scope.launch {
-            // The upgrade wipes the array it is given; the field's own text is dropped at once.
-            val result = vault.upgrade(password.toCharArray())
+            // The upgrade wipes the array it is given; the field's text is cleared once it has worked.
+            val result = try {
+                vault.upgrade(password.toCharArray())
+            } catch (_: VaultHeaderException) {
+                // The key could not be derived (out of memory, most likely): said, not thrown.
+                working = false
+                error = headerMismatch
+                return@launch
+            }
             working = false
             when (result) {
                 UpgradeResult.WRONG_PASSWORD -> error = wrongPassword

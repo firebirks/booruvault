@@ -200,10 +200,10 @@
         <item quantity="other">%d uszkodzonych plików nie dało się już odczytać i zostało usuniętych razem ze starymi kluczami.</item>
     </plurals>
     <plurals name="rekey_held">
-        <item quantity="one">%d plik nie mógł zostać odczytany ani zapisany; zostanie ponowiony przy następnym odblokowaniu.</item>
-        <item quantity="few">%d pliki nie mogły zostać odczytane ani zapisane; zostaną ponowione przy następnym odblokowaniu.</item>
-        <item quantity="many">%d plików nie mogło zostać odczytanych ani zapisanych; zostaną ponowione przy następnym odblokowaniu.</item>
-        <item quantity="other">%d plików nie mogło zostać odczytanych ani zapisanych; zostaną ponowione przy następnym odblokowaniu.</item>
+        <item quantity="one">%d plik nie mógł zostać odczytany ani zapisany; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="few">%d pliki nie mogły zostać odczytane ani zapisane; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="many">%d plików nie mogło zostać odczytanych ani zapisanych; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="other">%d plików nie mogło zostać odczytanych ani zapisanych; kolejna próba nastąpi przy następnym odblokowaniu.</item>
     </plurals>
     <string name="password_current_wrong">Obecne hasło jest nieprawidłowe</string>
     <string name="delete_vault_title">Usunąć sejf?</string>
