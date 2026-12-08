@@ -338,16 +338,34 @@ private fun VaultSettings() {
         modifier = Modifier.clickable { changePassword = true },
     )
     val rekey by container.rekeyer.progress.collectAsStateWithLifecycle()
-    rekey?.let { progress ->
+    val held by container.rekeyer.held.collectAsStateWithLifecycle()
+    val rekeyPending by container.vault.rekeyPending.collectAsStateWithLifecycle()
+    // A run over nothing (a vault with nothing in an older format) is no run to show.
+    val run = rekey?.takeIf { it.total > 0 }
+    val showHeld = held > 0 && rekeyPending
+    if (run != null || showHeld) {
         ListItem(
-            headlineContent = { Text(stringResource(if (progress.kind != RekeyKind.FORMAT) R.string.rekey_title else R.string.repad_title)) },
+            headlineContent = {
+                Text(
+                    stringResource(
+                        when (run?.kind) {
+                            RekeyKind.UPGRADE -> R.string.upgrade_title
+                            RekeyKind.FORMAT -> R.string.repad_title
+                            else -> R.string.rekey_title
+                        },
+                    ),
+                )
+            },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(pluralStringResource(R.plurals.rekey_progress, progress.total, progress.done, progress.total))
-                    LinearProgressIndicator(
-                        progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (run != null) {
+                        Text(pluralStringResource(R.plurals.rekey_progress, run.total, run.done, run.total))
+                        LinearProgressIndicator(
+                            progress = { run.done.toFloat() / run.total },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (showHeld) Text(pluralStringResource(R.plurals.rekey_held, held, held))
                 }
             },
         )

@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Pengaturan tidak dapat dibaca dan dimulai dari awal. Berkas disimpan sebagai %1$s</string>
     <string name="problem_backup_unreadable">File ini bukan cadangan BooruVault, atau tidak lengkap atau rusak</string>
     <string name="problem_backup_newer">Cadangan ini dibuat oleh versi aplikasi yang lebih baru. Perbarui aplikasi, lalu pulihkan.</string>
-    <string name="problem_backup_key_changed">Sandi diubah saat cadangan sedang dibuat. Buat cadangan lagi.</string>
+    <string name="problem_backup_key_changed">Kunci brankas berubah saat cadangan sedang dibuat (karena penggantian sandi atau pembaruan keamanan). Buat cadangan lagi.</string>
     <string name="problem_unknown">Kesalahan: %1$s</string>
     <string name="rating_general">Umum</string>
     <string name="rating_sensitive">Sensitif</string>
@@ -135,7 +135,7 @@
     <string name="settings_section_about">Tentang</string>
     <string name="settings_language">Bahasa</string>
     <string name="language_system">Bahasa ponsel</string>
-    <string name="settings_about_text">Konten, setelan, sumber, cookie, dan antrean unduhan dienkripsi di brankas dengan AES-256-GCM, dengan kunci yang diturunkan melalui ECDH P-256. Kunci privat dilindungi oleh Argon2id (64 MiB) dan, jika diaktifkan, oleh kunci biometrik Keystore. Gambar yang dijelajahi hanya disimpan di memori.</string>
+    <string name="settings_about_text">Konten, setelan, sumber, cookie, dan antrean unduhan dienkripsi di brankas dengan AES-256-GCM, dengan kunci yang disepakati melalui P-384 dan ML-KEM-1024 sekaligus. Kunci privat dilindungi oleh Argon2id (64 MiB) dan, jika diaktifkan, oleh kunci biometrik Keystore. Gambar yang dijelajahi hanya disimpan di memori.</string>
     <string name="settings_page_content">Filter konten</string>
     <string name="settings_page_browsing">Penjelajahan dan unduhan</string>
     <string name="settings_browsing_summary">Kisi %1$s · %2$d per halaman</string>
@@ -163,6 +163,23 @@
     <string name="repad_title">Menyegel ulang file untuk menyembunyikan ukurannya</string>
     <plurals name="rekey_progress">
         <item quantity="other">%1$d dari %2$d berkas. Mengunci menjedanya; buka kunci berikutnya melanjutkannya.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Memasukkan sandi menyelesaikan pembaruan keamanan pada enkripsi brankas.</string>
+    <string name="upgrade_password_title">Selesaikan pembaruan keamanan</string>
+    <string name="upgrade_password_text">Enkripsi brankas sedang diganti: kurva yang dipakainya, P-256, mungkin tidak lagi aman. Kunci baru harus dikunci dengan sandi Anda, yang tidak bisa dilakukan oleh sidik jari.</string>
+    <string name="upgrade_password_action">Perbarui</string>
+    <string name="upgrade_failed">Pembaruan tidak dapat disimpan. Pembaruan akan dicoba lagi saat Anda memasukkan sandi berikutnya.</string>
+    <string name="upgrade_notice_title">Enkripsi diperbarui</string>
+    <string name="upgrade_notice_text">Brankas kini dienkripsi dengan P-384 dan ML-KEM-1024 sekaligus, menggantikan P-256 yang mungkin tidak lagi aman. Berkasnya sedang disegel ulang di latar belakang; Setelan menunjukkan sejauh mana prosesnya.</string>
+    <string name="upgrade_notice_backups">Cadangan yang dibuat sebelum pembaruan ini masih memakai enkripsi lama. Setelah penyegelan ulang selesai, buat cadangan baru dan hapus yang lama.</string>
+    <string name="upgrade_notice_biometric">Buka kunci biometrik dimatikan, karena menyimpan kunci lama.</string>
+    <string name="upgrade_title">Menyegel ulang brankas dengan enkripsi barunya</string>
+    <string name="backup_upgrade_note">Brankas masih disegel ulang dengan enkripsi barunya: cadangan yang dibuat sekarang akan tetap memakai enkripsi lama untuk berkas yang belum selesai.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="other">%d berkas rusak tidak dapat dibaca lagi dan dihapus bersama kunci lama.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="other">%d berkas tidak dapat dibaca atau ditulis; akan dicoba lagi saat buka kunci berikutnya.</item>
     </plurals>
     <string name="password_current_wrong">Sandi saat ini salah</string>
     <string name="delete_vault_title">Hapus brankas?</string>

@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">无法读取设置，已恢复为初始状态。文件已保留为 %1$s</string>
     <string name="problem_backup_unreadable">此文件不是 BooruVault 备份，或者不完整或已损坏</string>
     <string name="problem_backup_newer">此备份由更新版本的应用创建。请先更新应用，再进行恢复。</string>
-    <string name="problem_backup_key_changed">制作备份期间密码被修改。请重新制作备份。</string>
+    <string name="problem_backup_key_changed">制作备份期间保险库的密钥发生了变化（密码被修改或进行了安全更新）。请重新制作备份。</string>
     <string name="problem_unknown">错误：%1$s</string>
     <string name="rating_general">一般</string>
     <string name="rating_sensitive">敏感</string>
@@ -135,7 +135,7 @@
     <string name="settings_section_about">关于</string>
     <string name="settings_language">语言</string>
     <string name="language_system">手机语言</string>
-    <string name="settings_about_text">内容、设置、来源、Cookie 和下载队列均使用 AES-256-GCM 加密保存在保险库中，密钥通过 ECDH P-256 派生。私钥受 Argon2id（64 MiB）保护；如已启用，还受 Keystore 中的生物识别密钥保护。浏览的图片仅保存在内存中。</string>
+    <string name="settings_about_text">内容、设置、来源、Cookie 和下载队列均使用 AES-256-GCM 加密保存在保险库中，密钥通过 P-384 与 ML-KEM-1024 共同协商。私钥受 Argon2id（64 MiB）保护；如已启用，还受 Keystore 中的生物识别密钥保护。浏览的图片仅保存在内存中。</string>
     <string name="settings_page_content">内容过滤</string>
     <string name="settings_page_browsing">浏览与下载</string>
     <string name="settings_browsing_summary">网格 %1$s · 每页 %2$d 条</string>
@@ -163,6 +163,23 @@
     <string name="repad_title">正在重新封存文件以隐藏其大小</string>
     <plurals name="rekey_progress">
         <item quantity="other">%2$d 个文件中的 %1$d 个。锁定会暂停，下次解锁时继续。</item>
+    </plurals>
+    <string name="upgrade_lock_hint">输入密码即可完成保险库加密的安全更新。</string>
+    <string name="upgrade_password_title">完成安全更新</string>
+    <string name="upgrade_password_text">保险库的加密正在被替换：它原先使用的曲线 P-256 可能已不再安全。新密钥必须用你的密码锁定，而指纹无法做到这一点。</string>
+    <string name="upgrade_password_action">更新</string>
+    <string name="upgrade_failed">无法保存此次更新。下次输入密码时会再次尝试。</string>
+    <string name="upgrade_notice_title">加密已更新</string>
+    <string name="upgrade_notice_text">保险库现在同时使用 P-384 和 ML-KEM-1024 加密，取代了可能已不再安全的 P-256。其中的文件正在后台重新密封；设置中会显示进度。</string>
+    <string name="upgrade_notice_backups">在此次更新之前制作的备份仍使用旧的加密。重新密封完成后，请制作新的备份并删除旧备份。</string>
+    <string name="upgrade_notice_biometric">生物识别解锁已关闭，因为它保存的是旧密钥。</string>
+    <string name="upgrade_title">正在以新的加密重新密封保险库</string>
+    <string name="backup_upgrade_note">保险库仍在以新的加密重新密封：现在制作的备份，对尚未完成的文件仍会保留旧的加密。</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="other">%d 个已损坏的文件无法再读取，已连同旧密钥一并删除。</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="other">%d 个文件无法读取或写入；下次解锁时会再次尝试。</item>
     </plurals>
     <string name="password_current_wrong">当前密码错误</string>
     <string name="delete_vault_title">删除保险库？</string>

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,6 +73,7 @@ import io.github.firebirks.booruvault.ui.settings.DestroyVaultDialog
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.util.toProblem
 import io.github.firebirks.booruvault.vault.BiometricKey
+import io.github.firebirks.booruvault.vault.UpgradeResult
 import io.github.firebirks.booruvault.vault.VaultHeaderException
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
@@ -133,6 +135,7 @@ fun UnlockScreen(title: String, subtitle: String) {
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var prompted by rememberSaveable { mutableStateOf(false) }
+    val needsUpgrade by vault.needsUpgrade.collectAsStateWithLifecycle()
     val wrongPassword = stringResource(R.string.password_wrong)
     val headerMismatch = stringResource(R.string.vault_header_mismatch)
     val biometricChanged = stringResource(R.string.biometric_changed)
@@ -199,6 +202,14 @@ fun UnlockScreen(title: String, subtitle: String) {
         Icon(Icons.Outlined.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.headlineSmall)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (needsUpgrade) {
+            Text(
+                stringResource(R.string.upgrade_lock_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         PasswordField(
             value = password,
             onValueChange = {
@@ -238,6 +249,72 @@ fun UnlockScreen(title: String, subtitle: String) {
             }
         }
     }
+}
+
+/**
+ * Asked after a fingerprint opened a vault that still has its version 1 keys: the new keys must
+ * be locked with the password, which a fingerprint cannot give. Leaving it is allowed; the
+ * question comes back at the next unlock.
+ */
+@Composable
+fun UpgradePasswordDialog(onDismiss: () -> Unit) {
+    val vault = LocalContainer.current.vault
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val wrongPassword = stringResource(R.string.password_wrong)
+    val failed = stringResource(R.string.upgrade_failed)
+
+    fun submit() {
+        if (password.isEmpty() || working) return
+        working = true
+        error = null
+        scope.launch {
+            // The upgrade wipes the array it is given; the field's own text is dropped at once.
+            val result = vault.upgrade(password.toCharArray())
+            working = false
+            when (result) {
+                UpgradeResult.WRONG_PASSWORD -> error = wrongPassword
+                UpgradeResult.FAILED -> error = failed
+                UpgradeResult.UPGRADED, UpgradeResult.NOT_NEEDED -> {
+                    password = ""
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!working) onDismiss() },
+        icon = { Icon(Icons.Outlined.Shield, null) },
+        title = { Text(stringResource(R.string.upgrade_password_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.upgrade_password_text))
+                PasswordField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        error = null
+                    },
+                    label = stringResource(R.string.password),
+                    imeAction = ImeAction.Go,
+                    onDone = ::submit,
+                    isError = error != null,
+                    supportingText = error,
+                    enabled = !working,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = password.isNotEmpty() && !working, onClick = ::submit) {
+                if (working) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.upgrade_password_action))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text(stringResource(R.string.action_not_now)) } },
+    )
 }
 
 @Composable

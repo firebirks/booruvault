@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">無法讀取設定，已恢復為初始狀態。檔案已保留為 %1$s</string>
     <string name="problem_backup_unreadable">此檔案不是 BooruVault 備份，或者不完整或已損毀</string>
     <string name="problem_backup_newer">此備份由較新版本的應用程式建立。請先更新應用程式，再進行還原。</string>
-    <string name="problem_backup_key_changed">製作備份期間密碼遭到變更。請重新製作備份。</string>
+    <string name="problem_backup_key_changed">製作備份期間保險庫的金鑰發生了變化（密碼遭到變更或進行了安全更新）。請重新製作備份。</string>
     <string name="problem_unknown">錯誤：%1$s</string>
     <string name="rating_general">一般</string>
     <string name="rating_sensitive">敏感</string>
@@ -135,7 +135,7 @@
     <string name="settings_section_about">關於</string>
     <string name="settings_language">語言</string>
     <string name="language_system">手機語言</string>
-    <string name="settings_about_text">內容、設定、來源、Cookie 和下載佇列皆以 AES-256-GCM 加密儲存在保險庫中，金鑰透過 ECDH P-256 衍生。私密金鑰受 Argon2id（64 MiB）保護；若已啟用，還會受 Keystore 中的生物辨識金鑰保護。瀏覽過的圖片只會保留在記憶體中。</string>
+    <string name="settings_about_text">內容、設定、來源、Cookie 和下載佇列皆以 AES-256-GCM 加密儲存在保險庫中，金鑰透過 P-384 與 ML-KEM-1024 共同協商。私密金鑰受 Argon2id（64 MiB）保護；若已啟用，還會受 Keystore 中的生物辨識金鑰保護。瀏覽過的圖片只會保留在記憶體中。</string>
     <string name="settings_page_content">內容過濾</string>
     <string name="settings_page_browsing">瀏覽與下載</string>
     <string name="settings_browsing_summary">網格 %1$s · 每頁 %2$d 則</string>
@@ -163,6 +163,23 @@
     <string name="repad_title">正在重新封存檔案以隱藏其大小</string>
     <plurals name="rekey_progress">
         <item quantity="other">%2$d 個檔案中的 %1$d 個。鎖定會暫停，下次解鎖時繼續。</item>
+    </plurals>
+    <string name="upgrade_lock_hint">輸入密碼即可完成保險庫加密的安全更新。</string>
+    <string name="upgrade_password_title">完成安全更新</string>
+    <string name="upgrade_password_text">保險庫的加密正在被取代：它原先使用的曲線 P-256 可能已不再安全。新金鑰必須以你的密碼鎖定，而指紋無法做到這一點。</string>
+    <string name="upgrade_password_action">更新</string>
+    <string name="upgrade_failed">無法儲存此次更新。下次輸入密碼時會再次嘗試。</string>
+    <string name="upgrade_notice_title">加密已更新</string>
+    <string name="upgrade_notice_text">保險庫現在同時使用 P-384 和 ML-KEM-1024 加密，取代了可能已不再安全的 P-256。其中的檔案正在背景重新密封；設定中會顯示進度。</string>
+    <string name="upgrade_notice_backups">在此次更新之前製作的備份仍使用舊的加密。重新密封完成後，請製作新的備份並刪除舊備份。</string>
+    <string name="upgrade_notice_biometric">生物辨識解鎖已關閉，因為它保存的是舊金鑰。</string>
+    <string name="upgrade_title">正在以新的加密重新密封保險庫</string>
+    <string name="backup_upgrade_note">保險庫仍在以新的加密重新密封：現在製作的備份，對尚未完成的檔案仍會保留舊的加密。</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="other">%d 個已損毀的檔案無法再讀取，已連同舊金鑰一併刪除。</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="other">%d 個檔案無法讀取或寫入；下次解鎖時會再次嘗試。</item>
     </plurals>
     <string name="password_current_wrong">目前的密碼錯誤</string>
     <string name="delete_vault_title">要刪除保險庫嗎？</string>

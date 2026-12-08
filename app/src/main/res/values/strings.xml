@@ -36,7 +36,7 @@
     <string name="problem_settings_unreadable">The settings could not be read and start afresh. The file was kept as %1$s</string>
     <string name="problem_backup_unreadable">This file is not a BooruVault backup, or it is incomplete or damaged</string>
     <string name="problem_backup_newer">This backup was made by a newer version of the app. Update the app, then restore it.</string>
-    <string name="problem_backup_key_changed">The password was changed while the backup was being made. Make the backup again.</string>
+    <string name="problem_backup_key_changed">The vault\'s keys changed while the backup was being made (a password change or the security update). Make the backup again.</string>
     <string name="problem_unknown">Error: %1$s</string>
     <string name="rating_general">General</string>
     <string name="rating_sensitive">Sensitive</string>
@@ -143,7 +143,7 @@
     <string name="settings_language">Language</string>
     <string name="language_system">Phone\'s language</string>
     <string name="settings_about_version" translatable="false">BooruVault %1$s</string>
-    <string name="settings_about_text">Content, settings, sources, cookies and the download queue are encrypted in the vault with AES-256-GCM, with keys derived through ECDH P-256. The private key is protected by Argon2id (64 MiB) and, if enabled, by a biometric Keystore key. Browsed images stay in memory only.</string>
+    <string name="settings_about_text">Content, settings, sources, cookies and the download queue are encrypted in the vault with AES-256-GCM, with keys agreed through P-384 and ML-KEM-1024 together. The private key is protected by Argon2id (64 MiB) and, if enabled, by a biometric Keystore key. Browsed images stay in memory only.</string>
     <string name="settings_page_content">Content filter</string>
     <string name="settings_page_browsing">Browsing and downloads</string>
     <!-- "%2$d per page" names nothing that agrees with the number, in any language: no plural. -->
@@ -176,6 +176,25 @@
     <plurals name="rekey_progress">
         <item quantity="one">%1$d of %2$d file. Locking pauses it; the next unlock resumes it.</item>
         <item quantity="other">%1$d of %2$d files. Locking pauses it; the next unlock resumes it.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Entering the password completes a security update to the vault\'s encryption.</string>
+    <string name="upgrade_password_title">Complete the security update</string>
+    <string name="upgrade_password_text">The vault\'s encryption is being replaced: the curve it used, P-256, may no longer be safe. The new keys must be locked with your password, which a fingerprint cannot do.</string>
+    <string name="upgrade_password_action">Update</string>
+    <string name="upgrade_failed">The update could not be saved. It will be tried again the next time you enter the password.</string>
+    <string name="upgrade_notice_title">Encryption updated</string>
+    <string name="upgrade_notice_text">The vault now encrypts with P-384 and ML-KEM-1024 together, in place of P-256, which may no longer be safe. Its files are being re-sealed in the background; Settings shows how far it is.</string>
+    <string name="upgrade_notice_backups">Backups made before this update still use the old encryption. Once the re-sealing has finished, make a new backup and delete the old ones.</string>
+    <string name="upgrade_notice_biometric">Biometric unlock was turned off, since it held the old key.</string>
+    <string name="upgrade_title">Re-sealing the vault to its new encryption</string>
+    <string name="backup_upgrade_note">The vault is still being re-sealed to its new encryption: a backup made now would keep the old encryption for the files not yet done.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d damaged file could no longer be read and was removed with the old keys.</item>
+        <item quantity="other">%d damaged files could no longer be read and were removed with the old keys.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d file could not be read or written; it will be tried again at the next unlock.</item>
+        <item quantity="other">%d files could not be read or written; they will be tried again at the next unlock.</item>
     </plurals>
     <string name="password_current_wrong">The current password is wrong</string>
     <string name="delete_vault_title">Delete the vault?</string>

@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">De instellingen konden niet worden gelezen en beginnen opnieuw. Het bestand is bewaard als %1$s</string>
     <string name="problem_backup_unreadable">Dit bestand is geen BooruVault-back-up, of het is onvolledig of beschadigd</string>
     <string name="problem_backup_newer">Deze back-up is gemaakt met een nieuwere versie van de app. Werk de app bij en zet hem daarna terug.</string>
-    <string name="problem_backup_key_changed">Het wachtwoord is gewijzigd terwijl de back-up werd gemaakt. Maak de back-up opnieuw.</string>
+    <string name="problem_backup_key_changed">De sleutels van de kluis zijn veranderd terwijl de back-up werd gemaakt (door een wachtwoordwijziging of de beveiligingsupdate). Maak de back-up opnieuw.</string>
     <string name="problem_unknown">Fout: %1$s</string>
     <string name="rating_general">Algemeen</string>
     <string name="rating_sensitive">Gevoelig</string>
@@ -137,7 +137,7 @@
     <string name="settings_section_about">Over</string>
     <string name="settings_language">Taal</string>
     <string name="language_system">Taal van de telefoon</string>
-    <string name="settings_about_text">Inhoud, instellingen, bronnen, cookies en de downloadwachtrij worden in de kluis versleuteld met AES-256-GCM, met sleutels die via ECDH P-256 zijn afgeleid. De privésleutel wordt beschermd door Argon2id (64 MiB) en, indien ingeschakeld, door een biometrische Keystore-sleutel. Bekeken afbeeldingen blijven alleen in het geheugen.</string>
+    <string name="settings_about_text">Inhoud, instellingen, bronnen, cookies en de downloadwachtrij worden in de kluis versleuteld met AES-256-GCM, met sleutels die via P-384 en ML-KEM-1024 samen zijn overeengekomen. De privésleutel wordt beschermd door Argon2id (64 MiB) en, indien ingeschakeld, door een biometrische Keystore-sleutel. Bekeken afbeeldingen blijven alleen in het geheugen.</string>
     <string name="settings_page_content">Inhoudsfilter</string>
     <string name="settings_page_browsing">Browsen en downloads</string>
     <string name="settings_browsing_summary">Raster %1$s · %2$d per pagina</string>
@@ -169,6 +169,25 @@
     <plurals name="rekey_progress">
         <item quantity="one">%1$d van %2$d bestand. Vergrendelen pauzeert het; de volgende ontgrendeling hervat het.</item>
         <item quantity="other">%1$d van %2$d bestanden. Vergrendelen pauzeert het; de volgende ontgrendeling hervat het.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Door het wachtwoord in te voeren rond je een beveiligingsupdate van de versleuteling van de kluis af.</string>
+    <string name="upgrade_password_title">Rond de beveiligingsupdate af</string>
+    <string name="upgrade_password_text">De versleuteling van de kluis wordt vervangen: de curve die ze gebruikte, P-256, is mogelijk niet meer veilig. De nieuwe sleutels moeten met je wachtwoord worden vergrendeld, wat een vingerafdruk niet kan.</string>
+    <string name="upgrade_password_action">Bijwerken</string>
+    <string name="upgrade_failed">De update kon niet worden opgeslagen. Ze wordt opnieuw geprobeerd de volgende keer dat je het wachtwoord invoert.</string>
+    <string name="upgrade_notice_title">Versleuteling bijgewerkt</string>
+    <string name="upgrade_notice_text">De kluis versleutelt nu met P-384 en ML-KEM-1024 samen, in plaats van met P-256, dat mogelijk niet meer veilig is. De bestanden worden op de achtergrond opnieuw verzegeld; in Instellingen zie je hoe ver het is.</string>
+    <string name="upgrade_notice_backups">Back-ups die vóór deze update zijn gemaakt, gebruiken nog de oude versleuteling. Maak na het opnieuw verzegelen een nieuwe back-up en verwijder de oude.</string>
+    <string name="upgrade_notice_biometric">Biometrisch ontgrendelen is uitgeschakeld, omdat het de oude sleutel bevatte.</string>
+    <string name="upgrade_title">Kluis wordt opnieuw verzegeld met de nieuwe versleuteling</string>
+    <string name="backup_upgrade_note">De kluis wordt nog opnieuw verzegeld met de nieuwe versleuteling: een back-up die nu wordt gemaakt, behoudt de oude versleuteling voor de bestanden die nog niet klaar zijn.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d beschadigd bestand kon niet meer worden gelezen en is met de oude sleutels verwijderd.</item>
+        <item quantity="other">%d beschadigde bestanden konden niet meer worden gelezen en zijn met de oude sleutels verwijderd.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d bestand kon niet worden gelezen of geschreven; het wordt bij de volgende ontgrendeling opnieuw geprobeerd.</item>
+        <item quantity="other">%d bestanden konden niet worden gelezen of geschreven; ze worden bij de volgende ontgrendeling opnieuw geprobeerd.</item>
     </plurals>
     <string name="password_current_wrong">Het huidige wachtwoord is onjuist</string>
     <string name="delete_vault_title">Kluis verwijderen?</string>

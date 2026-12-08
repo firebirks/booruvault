@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Não foi possível ler os ajustes, que recomeçam do zero. O arquivo foi mantido como %1$s</string>
     <string name="problem_backup_unreadable">Este arquivo não é um backup do BooruVault, ou está incompleto ou danificado</string>
     <string name="problem_backup_newer">Este backup foi criado por uma versão mais recente do app. Atualize o app e depois restaure-o.</string>
-    <string name="problem_backup_key_changed">A senha foi alterada enquanto o backup era criado. Faça o backup de novo.</string>
+    <string name="problem_backup_key_changed">As chaves do cofre mudaram enquanto o backup era criado (por uma troca de senha ou pela atualização de segurança). Faça o backup de novo.</string>
     <string name="problem_unknown">Erro: %1$s</string>
     <string name="rating_general">Geral</string>
     <string name="rating_sensitive">Sensível</string>
@@ -139,7 +139,7 @@
     <string name="settings_section_about">Sobre</string>
     <string name="settings_language">Idioma</string>
     <string name="language_system">Idioma do telefone</string>
-    <string name="settings_about_text">O conteúdo, os ajustes, as fontes, os cookies e a fila de downloads são criptografados no cofre com AES-256-GCM, com chaves derivadas por ECDH P-256. A chave privada é protegida pelo Argon2id (64 MiB) e, se ativada, por uma chave biométrica do Keystore. As imagens navegadas ficam apenas na memória.</string>
+    <string name="settings_about_text">O conteúdo, os ajustes, as fontes, os cookies e a fila de downloads são criptografados no cofre com AES-256-GCM, com chaves acordadas por P-384 e ML-KEM-1024 em conjunto. A chave privada é protegida pelo Argon2id (64 MiB) e, se ativada, por uma chave biométrica do Keystore. As imagens navegadas ficam apenas na memória.</string>
     <string name="settings_page_content">Filtro de conteúdo</string>
     <string name="settings_page_browsing">Navegação e downloads</string>
     <string name="settings_browsing_summary">Grade %1$s · %2$d por página</string>
@@ -175,6 +175,27 @@
         <item quantity="one">%1$d de %2$d arquivo. Bloquear pausa; o próximo desbloqueio retoma.</item>
         <item quantity="many">%1$d de %2$d arquivos. Bloquear pausa; o próximo desbloqueio retoma.</item>
         <item quantity="other">%1$d de %2$d arquivos. Bloquear pausa; o próximo desbloqueio retoma.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Inserir a senha conclui uma atualização de segurança da criptografia do cofre.</string>
+    <string name="upgrade_password_title">Conclua a atualização de segurança</string>
+    <string name="upgrade_password_text">A criptografia do cofre está sendo substituída: a curva que ele usava, P-256, pode não ser mais segura. As novas chaves precisam ser trancadas com a sua senha, o que uma impressão digital não consegue fazer.</string>
+    <string name="upgrade_password_action">Atualizar</string>
+    <string name="upgrade_failed">Não foi possível salvar a atualização. Ela será tentada de novo na próxima vez que você inserir a senha.</string>
+    <string name="upgrade_notice_title">Criptografia atualizada</string>
+    <string name="upgrade_notice_text">O cofre agora é criptografado com P-384 e ML-KEM-1024 juntos, no lugar do P-256, que pode não ser mais seguro. Os arquivos estão sendo selados de novo em segundo plano; os Ajustes mostram até onde foi.</string>
+    <string name="upgrade_notice_backups">Os backups feitos antes desta atualização ainda usam a criptografia antiga. Quando o novo selamento terminar, faça um backup novo e apague os antigos.</string>
+    <string name="upgrade_notice_biometric">O desbloqueio biométrico foi desativado, pois guardava a chave antiga.</string>
+    <string name="upgrade_title">Selando o cofre de novo com a nova criptografia</string>
+    <string name="backup_upgrade_note">O cofre ainda está sendo selado de novo com a nova criptografia: um backup feito agora manteria a criptografia antiga nos arquivos que ainda não terminaram.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d arquivo danificado não pôde mais ser lido e foi removido junto com as chaves antigas.</item>
+        <item quantity="many">%d de arquivos danificados não puderam mais ser lidos e foram removidos junto com as chaves antigas.</item>
+        <item quantity="other">%d arquivos danificados não puderam mais ser lidos e foram removidos junto com as chaves antigas.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d arquivo não pôde ser lido nem gravado; será tentado de novo no próximo desbloqueio.</item>
+        <item quantity="many">%d de arquivos não puderam ser lidos nem gravados; serão tentados de novo no próximo desbloqueio.</item>
+        <item quantity="other">%d arquivos não puderam ser lidos nem gravados; serão tentados de novo no próximo desbloqueio.</item>
     </plurals>
     <string name="password_current_wrong">A senha atual está incorreta</string>
     <string name="delete_vault_title">Excluir o cofre?</string>

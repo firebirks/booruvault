@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">تعذّرت قراءة الإعدادات، فعادت إلى حالتها الأولى. حُفظ الملف باسم %1$s</string>
     <string name="problem_backup_unreadable">هذا الملف ليس نسخة احتياطية من BooruVault، أو أنه ناقص أو تالف</string>
     <string name="problem_backup_newer">أُنشئت هذه النسخة الاحتياطية بإصدار أحدث من التطبيق. حدّث التطبيق ثم استعدها.</string>
-    <string name="problem_backup_key_changed">تغيّرت كلمة المرور أثناء إنشاء النسخة الاحتياطية. أنشئ النسخة من جديد.</string>
+    <string name="problem_backup_key_changed">تغيّرت مفاتيح الخزنة أثناء إنشاء النسخة الاحتياطية (بسبب تغيير كلمة المرور أو التحديث الأمني). أنشئ النسخة من جديد.</string>
     <string name="problem_unknown">خطأ: %1$s</string>
     <string name="rating_general">عام</string>
     <string name="rating_sensitive">حسّاس</string>
@@ -145,7 +145,7 @@
     <string name="settings_section_about">حول التطبيق</string>
     <string name="settings_language">اللغة</string>
     <string name="language_system">لغة الهاتف</string>
-    <string name="settings_about_text">يُشفَّر المحتوى والإعدادات والمصادر وملفات تعريف الارتباط وقائمة انتظار التنزيلات في الخزنة باستخدام AES-256-GCM، بمفاتيح مشتقة عبر ECDH P-256. المفتاح الخاص محمي بواسطة Argon2id (64 MiB)، وكذلك بمفتاح بيومتري في Keystore إذا كان مفعّلًا. أما الصور التي تتصفحها فتبقى في الذاكرة فقط.</string>
+    <string name="settings_about_text">يُشفَّر المحتوى والإعدادات والمصادر وملفات تعريف الارتباط وقائمة انتظار التنزيلات في الخزنة باستخدام AES-256-GCM، بمفاتيح متفق عليها عبر P-384 وML-KEM-1024 معًا. المفتاح الخاص محمي بواسطة Argon2id (64 MiB)، وكذلك بمفتاح بيومتري في Keystore إذا كان مفعّلًا. أما الصور التي تتصفحها فتبقى في الذاكرة فقط.</string>
     <string name="settings_page_content">تصفية المحتوى</string>
     <string name="settings_page_browsing">التصفح والتنزيلات</string>
     <string name="settings_browsing_summary">شبكة %1$s · %2$d في الصفحة</string>
@@ -193,6 +193,33 @@
         <item quantity="few">%1$d من %2$d ملفات. القفل يوقفها مؤقتًا؛ وفتح القفل التالي يستأنفها.</item>
         <item quantity="many">%1$d من %2$d ملفًا. القفل يوقفها مؤقتًا؛ وفتح القفل التالي يستأنفها.</item>
         <item quantity="other">%1$d من %2$d ملف. القفل يوقفها مؤقتًا؛ وفتح القفل التالي يستأنفها.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">إدخال كلمة المرور يُكمل تحديثًا أمنيًا لتشفير الخزنة.</string>
+    <string name="upgrade_password_title">إكمال التحديث الأمني</string>
+    <string name="upgrade_password_text">يجري استبدال تشفير الخزنة: فالمنحنى الذي كانت تستخدمه، P-256، قد لا يكون آمنًا بعد الآن. يجب قفل المفاتيح الجديدة بكلمة المرور، وهذا ما لا تستطيعه بصمة الإصبع.</string>
+    <string name="upgrade_password_action">تحديث</string>
+    <string name="upgrade_failed">تعذّر حفظ التحديث. ستتم المحاولة مجددًا في المرة القادمة التي تُدخل فيها كلمة المرور.</string>
+    <string name="upgrade_notice_title">تم تحديث التشفير</string>
+    <string name="upgrade_notice_text">تُشفَّر الخزنة الآن باستخدام P-384 وML-KEM-1024 معًا، بدلًا من P-256 الذي قد لا يكون آمنًا بعد الآن. تتم إعادة ختم ملفاتها في الخلفية؛ وتعرض الإعدادات مدى التقدم.</string>
+    <string name="upgrade_notice_backups">النسخ الاحتياطية التي أُنشئت قبل هذا التحديث ما زالت تستخدم التشفير القديم. بعد انتهاء إعادة الختم، أنشئ نسخة احتياطية جديدة واحذف القديمة.</string>
+    <string name="upgrade_notice_biometric">تم إيقاف فتح القفل بالقياسات الحيوية لأنه كان يحمل المفتاح القديم.</string>
+    <string name="upgrade_title">إعادة ختم الخزنة بتشفيرها الجديد</string>
+    <string name="backup_upgrade_note">ما زالت الخزنة تخضع لإعادة الختم بتشفيرها الجديد: النسخة الاحتياطية التي تُنشأ الآن ستُبقي التشفير القديم للملفات التي لم تكتمل بعد.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="zero">%d ملف تالف لم يعد بالإمكان قراءته، وتمت إزالته مع المفاتيح القديمة.</item>
+        <item quantity="one">ملف تالف واحد لم يعد بالإمكان قراءته، وتمت إزالته مع المفاتيح القديمة.</item>
+        <item quantity="two">ملفان تالفان لم يعد بالإمكان قراءتهما، وتمت إزالتهما مع المفاتيح القديمة.</item>
+        <item quantity="few">%d ملفات تالفة لم يعد بالإمكان قراءتها، وتمت إزالتها مع المفاتيح القديمة.</item>
+        <item quantity="many">%d ملفًا تالفًا لم يعد بالإمكان قراءتها، وتمت إزالتها مع المفاتيح القديمة.</item>
+        <item quantity="other">%d ملف تالف لم يعد بالإمكان قراءتها، وتمت إزالتها مع المفاتيح القديمة.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="zero">%d ملف تعذّرت قراءته أو كتابته؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
+        <item quantity="one">ملف واحد تعذّرت قراءته أو كتابته؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
+        <item quantity="two">ملفان تعذّرت قراءتهما أو كتابتهما؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
+        <item quantity="few">%d ملفات تعذّرت قراءتها أو كتابتها؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
+        <item quantity="many">%d ملفًا تعذّرت قراءتها أو كتابتها؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
+        <item quantity="other">%d ملف تعذّرت قراءتها أو كتابتها؛ ستتم المحاولة مجددًا عند فتح القفل التالي.</item>
     </plurals>
     <string name="password_current_wrong">كلمة المرور الحالية غير صحيحة</string>
     <string name="delete_vault_title">حذف الخزنة؟</string>

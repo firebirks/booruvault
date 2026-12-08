@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Les réglages n\'ont pas pu être lus et repartent de zéro. Le fichier a été conservé sous le nom %1$s</string>
     <string name="problem_backup_unreadable">Ce fichier n\'est pas une sauvegarde BooruVault, ou il est incomplet ou endommagé</string>
     <string name="problem_backup_newer">Cette sauvegarde a été créée par une version plus récente de l\'application. Mettez l\'application à jour, puis restaurez-la.</string>
-    <string name="problem_backup_key_changed">Le mot de passe a été changé pendant la création de la sauvegarde. Refaites la sauvegarde.</string>
+    <string name="problem_backup_key_changed">Les clés du coffre ont changé pendant la création de la sauvegarde (changement de mot de passe ou mise à jour de sécurité). Refaites la sauvegarde.</string>
     <string name="problem_unknown">Erreur : %1$s</string>
     <string name="rating_general">Général</string>
     <string name="rating_sensitive">Sensible</string>
@@ -139,7 +139,7 @@
     <string name="settings_section_about">À propos</string>
     <string name="settings_language">Langue</string>
     <string name="language_system">Langue du téléphone</string>
-    <string name="settings_about_text">Le contenu, les paramètres, les sources, les cookies et la file de téléchargement sont chiffrés dans le coffre avec AES-256-GCM, avec des clés dérivées via ECDH P-256. La clé privée est protégée par Argon2id (64 MiB) et, si elle est activée, par une clé biométrique du Keystore. Les images parcourues restent uniquement en mémoire.</string>
+    <string name="settings_about_text">Le contenu, les paramètres, les sources, les cookies et la file de téléchargement sont chiffrés dans le coffre avec AES-256-GCM, avec des clés convenues via P-384 et ML-KEM-1024 ensemble. La clé privée est protégée par Argon2id (64 MiB) et, si elle est activée, par une clé biométrique du Keystore. Les images parcourues restent uniquement en mémoire.</string>
     <string name="settings_page_content">Filtre de contenu</string>
     <string name="settings_page_browsing">Navigation et téléchargements</string>
     <string name="settings_browsing_summary">Grille %1$s · %2$d par page</string>
@@ -175,6 +175,27 @@
         <item quantity="one">%1$d sur %2$d fichier. Le verrouillage le suspend ; le prochain déverrouillage le reprend.</item>
         <item quantity="many">%1$d sur %2$d fichiers. Le verrouillage le suspend ; le prochain déverrouillage le reprend.</item>
         <item quantity="other">%1$d sur %2$d fichiers. Le verrouillage le suspend ; le prochain déverrouillage le reprend.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Saisir le mot de passe termine une mise à jour de sécurité du chiffrement du coffre.</string>
+    <string name="upgrade_password_title">Terminer la mise à jour de sécurité</string>
+    <string name="upgrade_password_text">Le chiffrement du coffre est en cours de remplacement : la courbe qu\'il utilisait, P-256, n\'est peut-être plus sûre. Les nouvelles clés doivent être verrouillées avec votre mot de passe, ce qu\'une empreinte digitale ne peut pas faire.</string>
+    <string name="upgrade_password_action">Mettre à jour</string>
+    <string name="upgrade_failed">La mise à jour n\'a pas pu être enregistrée. Elle sera retentée la prochaine fois que vous saisirez le mot de passe.</string>
+    <string name="upgrade_notice_title">Chiffrement mis à jour</string>
+    <string name="upgrade_notice_text">Le coffre se chiffre désormais avec P-384 et ML-KEM-1024 ensemble, à la place de P-256, qui n\'est peut-être plus sûr. Ses fichiers sont rescellés en arrière-plan ; les Paramètres montrent où il en est.</string>
+    <string name="upgrade_notice_backups">Les sauvegardes faites avant cette mise à jour utilisent encore l\'ancien chiffrement. Une fois le rescellement terminé, faites une nouvelle sauvegarde et supprimez les anciennes.</string>
+    <string name="upgrade_notice_biometric">Le déverrouillage biométrique a été désactivé, car il contenait l\'ancienne clé.</string>
+    <string name="upgrade_title">Rescellement du coffre avec son nouveau chiffrement</string>
+    <string name="backup_upgrade_note">Le coffre est encore en cours de rescellement avec son nouveau chiffrement : une sauvegarde faite maintenant conserverait l\'ancien chiffrement pour les fichiers qui ne sont pas encore traités.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d fichier endommagé n\'a plus pu être lu et a été supprimé avec les anciennes clés.</item>
+        <item quantity="many">%d de fichiers endommagés n\'ont plus pu être lus et ont été supprimés avec les anciennes clés.</item>
+        <item quantity="other">%d fichiers endommagés n\'ont plus pu être lus et ont été supprimés avec les anciennes clés.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d fichier n\'a pas pu être lu ou écrit ; il sera retenté au prochain déverrouillage.</item>
+        <item quantity="many">%d de fichiers n\'ont pas pu être lus ou écrits ; ils seront retentés au prochain déverrouillage.</item>
+        <item quantity="other">%d fichiers n\'ont pas pu être lus ou écrits ; ils seront retentés au prochain déverrouillage.</item>
     </plurals>
     <string name="password_current_wrong">Le mot de passe actuel est incorrect</string>
     <string name="delete_vault_title">Supprimer le coffre ?</string>

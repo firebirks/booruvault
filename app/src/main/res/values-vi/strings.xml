@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Không thể đọc cài đặt nên bắt đầu lại từ đầu. Tệp đã được giữ lại với tên %1$s</string>
     <string name="problem_backup_unreadable">Tệp này không phải là bản sao lưu của BooruVault, hoặc không đầy đủ hay đã hỏng</string>
     <string name="problem_backup_newer">Bản sao lưu này được tạo bởi phiên bản ứng dụng mới hơn. Hãy cập nhật ứng dụng rồi khôi phục.</string>
-    <string name="problem_backup_key_changed">Mật khẩu đã bị đổi trong khi đang tạo bản sao lưu. Hãy tạo lại bản sao lưu.</string>
+    <string name="problem_backup_key_changed">Khóa của kho đã thay đổi trong khi đang tạo bản sao lưu (do đổi mật khẩu hoặc cập nhật bảo mật). Hãy tạo lại bản sao lưu.</string>
     <string name="problem_unknown">Lỗi: %1$s</string>
     <string name="rating_general">Phổ thông</string>
     <string name="rating_sensitive">Nhạy cảm</string>
@@ -135,7 +135,7 @@
     <string name="settings_section_about">Giới thiệu</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="language_system">Ngôn ngữ điện thoại</string>
-    <string name="settings_about_text">Nội dung, cài đặt, nguồn, cookie và hàng đợi tải xuống được mã hóa trong kho bằng AES-256-GCM, với khóa được dẫn xuất qua ECDH P-256. Khóa riêng tư được bảo vệ bằng Argon2id (64 MiB) và, nếu bật, bằng một khóa sinh trắc học trong Keystore. Hình ảnh đã duyệt chỉ nằm trong bộ nhớ.</string>
+    <string name="settings_about_text">Nội dung, cài đặt, nguồn, cookie và hàng đợi tải xuống được mã hóa trong kho bằng AES-256-GCM, với khóa được thỏa thuận qua P-384 và ML-KEM-1024 cùng lúc. Khóa riêng tư được bảo vệ bằng Argon2id (64 MiB) và, nếu bật, bằng một khóa sinh trắc học trong Keystore. Hình ảnh đã duyệt chỉ nằm trong bộ nhớ.</string>
     <string name="settings_page_content">Bộ lọc nội dung</string>
     <string name="settings_page_browsing">Duyệt và tải xuống</string>
     <string name="settings_browsing_summary">Lưới %1$s · %2$d mỗi trang</string>
@@ -163,6 +163,23 @@
     <string name="repad_title">Đang niêm phong lại các tệp để ẩn kích thước</string>
     <plurals name="rekey_progress">
         <item quantity="other">%1$d trên %2$d tệp. Khóa sẽ tạm dừng; lần mở khóa tiếp theo sẽ tiếp tục.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Nhập mật khẩu sẽ hoàn tất bản cập nhật bảo mật cho mã hóa của kho.</string>
+    <string name="upgrade_password_title">Hoàn tất cập nhật bảo mật</string>
+    <string name="upgrade_password_text">Mã hóa của kho đang được thay thế: đường cong mà nó dùng, P-256, có thể không còn an toàn. Các khóa mới phải được khóa bằng mật khẩu của bạn, điều mà vân tay không làm được.</string>
+    <string name="upgrade_password_action">Cập nhật</string>
+    <string name="upgrade_failed">Không thể lưu bản cập nhật. Hệ thống sẽ thử lại vào lần tới bạn nhập mật khẩu.</string>
+    <string name="upgrade_notice_title">Đã cập nhật mã hóa</string>
+    <string name="upgrade_notice_text">Kho giờ được mã hóa bằng P-384 và ML-KEM-1024 cùng lúc, thay cho P-256 có thể không còn an toàn. Các tệp của kho đang được niêm phong lại ở chế độ nền; Cài đặt cho biết đã được đến đâu.</string>
+    <string name="upgrade_notice_backups">Các bản sao lưu tạo trước bản cập nhật này vẫn dùng mã hóa cũ. Khi việc niêm phong lại xong, hãy tạo bản sao lưu mới và xóa các bản cũ.</string>
+    <string name="upgrade_notice_biometric">Đã tắt mở khóa sinh trắc học, vì nó giữ khóa cũ.</string>
+    <string name="upgrade_title">Đang niêm phong lại kho bằng mã hóa mới</string>
+    <string name="backup_upgrade_note">Kho vẫn đang được niêm phong lại bằng mã hóa mới: bản sao lưu tạo lúc này sẽ giữ mã hóa cũ cho các tệp chưa xong.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="other">%d tệp bị hỏng không thể đọc được nữa và đã bị xóa cùng các khóa cũ.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="other">%d tệp không thể đọc hoặc ghi; sẽ thử lại ở lần mở khóa tiếp theo.</item>
     </plurals>
     <string name="password_current_wrong">Mật khẩu hiện tại không đúng</string>
     <string name="delete_vault_title">Xóa kho?</string>
