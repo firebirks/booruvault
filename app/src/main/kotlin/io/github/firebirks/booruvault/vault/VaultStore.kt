@@ -453,9 +453,12 @@ class VaultStore(
         return try {
             SealedFile(media, keys).use { sealed ->
                 val head = ByteArray(minOf(sealed.size, SNIFF_BYTES.toLong()).toInt())
-                if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return MediaRead.Unreadable
-                val (mime, extension) = sniff(head)
-                head.fill(0)
+                val (mime, extension) = try {
+                    if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return MediaRead.Unreadable
+                    sniff(head)
+                } finally {
+                    head.fill(0)
+                }
                 MediaRead.Item(
                     VaultItem(
                         id = id,
