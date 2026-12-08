@@ -5,6 +5,7 @@ import io.github.firebirks.booruvault.vault.UpgradeNotice
 import io.github.firebirks.booruvault.vault.UpgradeResult
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.crypto.Kdf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -137,5 +139,40 @@ class UpgradeNoticeTest {
         val second = open(root)
         second.unlocked()
         assertEquals(UpgradeNotice(true), second.settings.settings.value.upgradeNotice)
+    }
+
+    @Test
+    fun aLockDuringTheSettingsReadLeavesTheFileAndItsContentsAlone() = runBlocking {
+        val root = tmp.newFolder()
+        val first = open(root)
+        first.vault.create("pw-123456".toCharArray(), fastKdf)
+        withTimeout(10_000) { first.settings.ready.first { it } }
+        first.settings.setPageSize(77)
+        first.relocked()
+
+        val vault = VaultManager(root, json)
+        val reading = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        var gated = false
+        val settings = SettingsRepository(root, vault, json, scope) {
+            if (!gated) {
+                gated = true
+                reading.complete(Unit)
+                runBlocking { proceed.await() }
+            }
+        }
+        assertTrue(vault.unlock("pw-123456".toCharArray()))
+        withTimeout(10_000) { reading.await() }
+        // The lock lands while the read is still to be made: the keys it uses are wiped.
+        vault.lock()
+        proceed.complete(Unit)
+        // Whatever the stale read did must not have made the settings ready, nor set the file aside.
+        assertFalse(settings.ready.value)
+
+        assertTrue(vault.unlock("pw-123456".toCharArray()))
+        withTimeout(10_000) { settings.ready.first { it } }
+        assertEquals(77, settings.settings.value.pageSize)
+        assertTrue(File(root, "config.bin").exists())
+        assertFalse(File(root, "config.bin.corrupt").exists())
     }
 }

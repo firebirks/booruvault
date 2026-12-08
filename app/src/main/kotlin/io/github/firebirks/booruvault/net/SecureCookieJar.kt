@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.net
 
 import io.github.firebirks.booruvault.booru.SitePasses
 import io.github.firebirks.booruvault.vault.SealedJson
+import io.github.firebirks.booruvault.vault.SealedRead
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +107,10 @@ class SecureCookieJar(
             vault.state.collect { state ->
                 when (state) {
                     is VaultState.Unlocked -> {
-                        val stored = store.read(state.keys)
+                        val read = store.read(state.keys, { vault.keys === state.keys })
+                        // Cut short by a lock or a key swap: the state that follows is read in its turn.
+                        if (read is SealedRead.Stale) return@collect
+                        val stored = (read as? SealedRead.Found)?.value
                         val legacy = stored != null && stored.direct == null && stored.tor == null &&
                             (stored.cookies.isNotEmpty() || stored.userAgents.isNotEmpty())
                         synchronized(lock) {

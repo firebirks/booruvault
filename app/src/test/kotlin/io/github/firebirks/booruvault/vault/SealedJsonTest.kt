@@ -9,7 +9,11 @@ import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,13 +51,49 @@ class SealedJsonTest {
         store.write(keys.recipient) { state }
         overtaken.countDown()
         first.join()
-        assertEquals("new", store.read(keys))
+        assertEquals("new", (store.read(keys) as SealedRead.Found).value)
     }
 
     @Test
     fun aP256VaultStillSavesAndReadsJson() {
         val store = SealedJson(File(tmp.root, "settings.bin"), String.serializer(), Json)
         store.write(p256Keys.recipient, "value")
-        assertEquals("value", store.read(p256Keys))
+        assertEquals("value", (store.read(p256Keys) as SealedRead.Found).value)
+    }
+
+    @Test
+    fun aReadCutShortByAWipeOfItsKeysIsStaleAndTheFileStays() {
+        val file = File(tmp.root, "settings.bin")
+        val store = SealedJson(file, String.serializer(), Json)
+        store.write(keys.recipient, "value")
+        val before = file.readBytes()
+        keys.destroyPrivateKeys()
+        var told = false
+        val read = store.read(keys, isCurrent = { false }) { told = true }
+        assertSame(SealedRead.Stale, read)
+        assertFalse("onUnreadable not called", told)
+        assertTrue(file.exists())
+        assertFalse(File(tmp.root, "settings.bin.corrupt").exists())
+        assertArrayEquals(before, file.readBytes())
+    }
+
+    @Test
+    fun aDamagedFileReadWithCurrentKeysIsSetAside() {
+        val file = File(tmp.root, "settings.bin")
+        val store = SealedJson(file, String.serializer(), Json)
+        store.write(keys.recipient, "value")
+        file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
+        var told = false
+        val read = store.read(keys, isCurrent = { true }) { told = true }
+        assertSame(SealedRead.Nothing, read)
+        assertTrue(told)
+        assertFalse(file.exists())
+        assertTrue(File(tmp.root, "settings.bin.corrupt").exists())
+    }
+
+    @Test
+    fun noFileIsNothingNotStale() {
+        val store = SealedJson(File(tmp.root, "none.bin"), String.serializer(), Json)
+        assertSame(SealedRead.Nothing, store.read(keys, isCurrent = { false }))
     }
 }

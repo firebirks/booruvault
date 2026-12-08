@@ -5,6 +5,7 @@ import io.github.firebirks.booruvault.booru.Presets
 import io.github.firebirks.booruvault.booru.Rating
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.vault.SealedJson
+import io.github.firebirks.booruvault.vault.SealedRead
 import io.github.firebirks.booruvault.vault.TagCollection
 import io.github.firebirks.booruvault.vault.UpgradeNotice
 import io.github.firebirks.booruvault.vault.VaultManager
@@ -83,7 +84,14 @@ data class AppSettings(
  * Settings, sources and their API keys, sealed inside the vault (`config.bin`). They exist in
  * memory only while the vault is unlocked; locking resets them to defaults and [ready] to false.
  */
-class SettingsRepository(root: File, private val vault: VaultManager, json: Json, scope: CoroutineScope) {
+class SettingsRepository(
+    root: File,
+    private val vault: VaultManager,
+    json: Json,
+    scope: CoroutineScope,
+    /** Runs just before the settings are read after an unlock; lets a test land a lock in the read. */
+    private val beforeRead: () -> Unit = {},
+) {
     private val file = File(root, "config.bin")
     private val store = SealedJson(file, AppSettings.serializer(), json)
     private val mutex = Mutex()
@@ -111,7 +119,15 @@ class SettingsRepository(root: File, private val vault: VaultManager, json: Json
             vault.state.collect { state ->
                 mutex.withLock {
                     if (state is VaultState.Unlocked) {
-                        _settings.value = store.read(state.keys) { _failures.trySend(Problem(Problem.Code.SETTINGS_UNREADABLE, "${file.name}.corrupt")) } ?: AppSettings()
+                        beforeRead()
+                        val read = store.read(state.keys, { vault.keys === state.keys }) {
+                            _failures.trySend(Problem(Problem.Code.SETTINGS_UNREADABLE, "${file.name}.corrupt"))
+                        }
+                        // The vault locked, or swapped its keys, during the read: the file is not
+                        // known, and defaults taken for it would be sealed over it by the next edit.
+                        // The state that follows is read in its turn.
+                        if (read is SealedRead.Stale) return@withLock
+                        _settings.value = (read as? SealedRead.Found)?.value ?: AppSettings()
                         _ready.value = true
                     } else {
                         // Forgotten first: whoever sees ready drop must not find the old values.

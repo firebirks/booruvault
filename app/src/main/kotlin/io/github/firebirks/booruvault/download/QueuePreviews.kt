@@ -68,8 +68,9 @@ class QueuePreviews(root: File, private val vault: VaultManager, private val cli
         return try {
             SealedFile(file, keys).use { it.readAll() }
         } catch (e: Exception) {
-            // Cut short as it was written, or sealed to a key since retired: fetched anew.
-            file.delete()
+            // Cut short as it was written, or sealed to a key since retired: fetched anew. Not when
+            // the keys read with were wiped by a lock meanwhile: the file is no worse for that.
+            if (vault.keys === keys) file.delete()
             null
         }
     }
