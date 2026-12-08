@@ -171,25 +171,26 @@ class SettingsRepository(
     private suspend fun persist(transform: (AppSettings) -> AppSettings): Boolean = write(transform, keepUnsaved = true)
 
     /**
-     * [persist], but settings that could not be sealed stay as they were in memory too: for what the
-     * vault holds until it is sealed, the upgrade's notice and its count, which a later edit must
-     * not seal on its own while the vault still holds them, to be shown or counted twice.
+     * [persist], but the settings in memory take the change only once it is sealed: for what the
+     * vault holds until it is sealed, the upgrade's notice and its count, which must not show for a
+     * moment and go again, nor be sealed by a later edit on its own while the vault still holds
+     * them, to be shown or counted twice.
      */
     private suspend fun persistIfSealed(transform: (AppSettings) -> AppSettings): Boolean = write(transform, keepUnsaved = false)
 
     private suspend fun write(transform: (AppSettings) -> AppSettings, keepUnsaved: Boolean): Boolean {
         // Edits only make sense on settings that came from the vault.
         if (!_ready.value) return false
-        val before = _settings.value
-        val next = transform(before)
-        _settings.value = next
+        val next = transform(_settings.value)
+        // An edit shows at once; what the vault holds until it is sealed shows only once it is.
+        if (keepUnsaved) _settings.value = next
         try {
             withContext(Dispatchers.IO) { vault.sealing { recipient -> store.write(recipient, next) } }
+            if (!keepUnsaved) _settings.value = next
             return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!keepUnsaved && _settings.value === next) _settings.value = before
             // Every screen edits the settings from a coroutine of its own with no handler: a full
             // disk must be told, not crash the app.
             _failures.trySend(Problem(Problem.Code.STORAGE_WRITE, e.message ?: e.javaClass.simpleName))
