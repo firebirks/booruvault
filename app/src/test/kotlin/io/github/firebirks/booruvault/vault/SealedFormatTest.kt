@@ -13,8 +13,10 @@ import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
+import io.github.firebirks.booruvault.vault.crypto.isSealedFormatFailure
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -23,8 +25,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.GeneralSecurityException
+import java.security.NoSuchAlgorithmException
 import kotlin.random.Random
 
 class SealedFormatTest {
@@ -366,5 +370,78 @@ class SealedFormatTest {
         val fresh = seal(data, to = current)
         SealedFile(fresh, current).use { assertArrayEquals(current.recipient.encoded, it.sealedTo.encoded) }
         assertThrows(GeneralSecurityException::class.java) { SealedFile(file, current.withRetired(emptyList())).use { it.readAll() } }
+    }
+
+    @Test
+    fun aReadErrorWhileTellingThePairsApartIsThrownAsItIs() {
+        val oldHybrid = newHybridKeys()
+        val oldP256 = newP256Keys()
+        val hybrid = seal(Random(9).nextBytes(5_000), to = oldHybrid)
+        val p256 = seal(Random(10).nextBytes(5_000), to = oldP256)
+        // Several pairs of each file's kind: only the first chunk tells which one sealed it.
+        val current = newHybridKeys(retired = listOf(newHybridKeys(), oldHybrid, newP256Keys(), oldP256))
+        for (file in listOf(hybrid, p256)) {
+            val e = assertThrows(IOException::class.java) { SealedFile(file, current) { failingPastHeader(it) }.close() }
+            assertFalse("a failed read is not the file's fault", e.isSealedFormatFailure())
+            // Read as it is, the same file tells its pair.
+            SealedFile(file, current).use { it.readAll() }
+        }
+    }
+
+    @Test
+    fun everyFailureOfTheFormatIsKnownAsOne() {
+        val data = Random(11).nextBytes(3_000)
+        val length = seal(data).length().toInt()
+        val headerLength = 1717
+        fun failure(file: File, keys: VaultKeys) = runCatching { SealedFile(file, keys).use { it.readAll() } }.exceptionOrNull()
+        // A byte flipped in every field of a version 3 header, in a chunk, in the last tag.
+        for (offset in listOf(0, 4, 5, 7, 15, 26, 30, 140, 148, 1000, headerLength + 10, length - 1)) {
+            val file = seal(data)
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(offset.toLong())
+                val b = raf.read()
+                raf.seek(offset.toLong())
+                raf.write(b xor 1)
+            }
+            val e = failure(file, keys)
+            assertTrue("offset $offset: $e", e != null && e.isSealedFormatFailure())
+        }
+        // Cut short anywhere.
+        for (cut in listOf(3, 30, 200, headerLength + 10, headerLength + 1024 + 16 + 5, length - 1)) {
+            val file = seal(data)
+            RandomAccessFile(file, "rw").use { it.setLength(cut.toLong()) }
+            val e = failure(file, keys)
+            assertTrue("cut at $cut: $e", e != null && e.isSealedFormatFailure())
+        }
+        // A version 2 file whose P-256 ephemeral key does not decode, or is off the curve.
+        for (offset in listOf(30, 110)) {
+            val file = seal(data, to = p256Keys)
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(offset.toLong())
+                val b = raf.read()
+                raf.seek(offset.toLong())
+                raf.write(b xor 1)
+            }
+            val e = failure(file, p256Keys)
+            assertTrue("version 2 offset $offset: $e", e != null && e.isSealedFormatFailure())
+        }
+        // What the file's bytes do not decide is not one.
+        assertFalse(IOException("the storage failed the read").isSealedFormatFailure())
+        assertFalse(NoSuchAlgorithmException("a provider short of it").isSealedFormatFailure())
+        assertFalse(GeneralSecurityException("any other").isSealedFormatFailure())
+    }
+}
+
+/**
+ * Opens [file] as storage whose every read past the sealed header fails, as a failing card's
+ * would: the header reads, and no chunk does.
+ */
+internal fun failingPastHeader(file: File): RandomAccessFile {
+    val headerLength = RandomAccessFile(file, "r").use { SealedFormat.readHeader(it).bytes.size }
+    return object : RandomAccessFile(file, "r") {
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (filePointer >= headerLength) throw IOException("the storage failed the read")
+            return super.read(b, off, len)
+        }
     }
 }

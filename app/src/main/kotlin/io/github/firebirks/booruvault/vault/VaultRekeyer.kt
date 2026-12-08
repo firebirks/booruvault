@@ -8,9 +8,11 @@ import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
+import io.github.firebirks.booruvault.vault.crypto.SealedFormatException
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.SyncedFileOutputStream
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
+import io.github.firebirks.booruvault.vault.crypto.isSealedFormatFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.EOFException
 import java.io.File
-import java.security.GeneralSecurityException
 
 /** What a run of [VaultRekeyer] is for. */
 enum class RekeyKind {
@@ -52,7 +52,9 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  * hybrid keys ([RekeyKind.UPGRADE]), which retires its P-256 pairs; a password change during the
  * upgrade keeps them retired, and the run an upgrade. Locking stops it, and so does any change
  * of the vault's keys; the next unlock, or the new keys, start a run anew, so a crash or an
- * auto-lock midway costs nothing.
+ * auto-lock midway costs nothing. A P-256 pair with retired ones is a password change 0.7.x
+ * left unfinished, in a version 1 header that only a fingerprint has opened: nothing is done
+ * under it, and the upgrade the password brings re-seals what it left.
  *
  * A run looks over every sealed file of the vault, pass after pass. Each file keeps a streak: how
  * many tries in a row came to the same outcome, the file unchanged; any other outcome, or a
@@ -65,13 +67,17 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  *   sound. Once one has failed [GIVE_UP_AFTER] times in a row, the run stops at the end of that
  *   pass, dropping nothing, and the next unlock tries again. [held] counts the files whose last
  *   try came to one of these two.
- * - A file that fails its own authentication or structure, or ends before its own accounting
- *   says, fails the same way at every try: after [GIVE_UP_AFTER] tries in a row it is given up,
- *   and no longer holds the run back. In an upgrade, a file given up in version 1 or 2 is
- *   damaged: no P-256 pair the vault holds reads it. One given up in version 3, or that does not
- *   begin as a sealed file, is never deleted. After a password change, one set aside as
- *   `.corrupt` is deleted, if unchanged since it was judged: an old copy of the header could
- *   still read some of it.
+ * - A folder of the vault that cannot be listed may hold files sealed to a retired pair: no pass
+ *   is clean without it, and it counts in [held] as one more while it cannot. After
+ *   [GIVE_UP_AFTER] listings in a row that fail, the run stops as for an unreadable file.
+ * - A file that fails the format's own checks ([SealedFormatException]), whose tag does not
+ *   match, or that ends before its own accounting says, fails the same way at every try with the
+ *   same keys: after [GIVE_UP_AFTER] tries in a row it is given up, and no longer holds the run
+ *   back. Any other failure, a failed read or a provider short of an algorithm, is one that may
+ *   pass, above. In an upgrade, a file given up in version 1 or 2 is damaged: no P-256 pair the
+ *   vault holds reads it. One given up in version 3, or that does not begin as a sealed file, is
+ *   never deleted. After a password change, one set aside as `.corrupt` is deleted, if unchanged
+ *   since it was judged: an old copy of the header could still read some of it.
  *
  * Once two full passes in a row, each begun with no write in flight, find every file current or
  * given up, and no write is in flight still, the run ends, in this order:
@@ -83,6 +89,11 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  * A crash between two steps resumes on its own: before step 2 the header still lists the retired
  * pairs, and the next unlock runs the re-keying again, which finds the same damaged files, or
  * none; after it, the format marker is missing.
+ *
+ * Neither [onDamagedDeleted] nor the vault failing to drop the pairs ends the app: an exception
+ * from either is caught, a [CancellationException] aside. One from [onDamagedDeleted] loses the
+ * count alone: the files stay deleted, and the end goes on. One from dropping the pairs ends the
+ * run unsettled, the pairs still listed, and the next unlock runs it anew.
  *
  * The format pass ([RekeyKind.FORMAT]) runs at an unlock with no retired pair, until a marker
  * says every file is in the version the current key writes: 3 for a hybrid key, 2 for a P-256
@@ -103,6 +114,8 @@ class VaultRekeyer internal constructor(
     internal val openSealed: (File, VaultKeys) -> SealedFile = { f, k -> SealedFile(f, k) },
     /** Called once each step of the end is done; tests stop there, as a crash would. */
     internal val afterEndStep: suspend (EndStep) -> Unit = {},
+    /** Lists a folder of the vault, null when it cannot; tests make it fail. */
+    internal val listFolder: (File) -> Array<File>? = { it.listFiles() },
 ) {
     private val _progress = MutableStateFlow<RekeyProgress?>(null)
 
@@ -111,7 +124,10 @@ class VaultRekeyer internal constructor(
 
     private val _held = MutableStateFlow(0)
 
-    /** Files that held the last run back (UNREADABLE or NOT_WRITTEN); stays after the run stops, reset when a run starts. */
+    /**
+     * Files that held the last run back (UNREADABLE or NOT_WRITTEN), and one more while a folder
+     * of the vault could not be listed; stays after the run stops, reset when a run starts.
+     */
     val held: StateFlow<Int> = _held.asStateFlow()
 
     init {
@@ -120,8 +136,14 @@ class VaultRekeyer internal constructor(
             // one begun for the new state starts afresh.
             vault.state.collectLatest { state ->
                 try {
-                    if (state is VaultState.Unlocked) {
-                        if (state.keys.retired.isNotEmpty()) rekey(state.keys) else formatPass(state.keys)
+                    val keys = (state as? VaultState.Unlocked)?.keys
+                    when {
+                        keys == null -> Unit
+                        keys.retired.isEmpty() -> formatPass(keys)
+                        keys is HybridKeys -> rekey(keys)
+                        // A password change 0.7.x left unfinished, opened by fingerprint: the
+                        // upgrade the password brings re-seals what it left. See the class.
+                        else -> Unit
                     }
                 } finally {
                     _progress.value = null
@@ -148,12 +170,21 @@ class VaultRekeyer internal constructor(
         val givenUp: Boolean get() = outcome == Outcome.CORRUPT && count >= GIVE_UP_AFTER
     }
 
-    /** The streak of each file a run has tried and not seen through, with [held] kept in step. */
+    /**
+     * The streak of each file a run has tried and not seen through, and how its listings of the
+     * vault's folders went, with [held] kept in step.
+     */
     private inner class Streaks {
         private val byFile = HashMap<File, Streak>()
 
+        /** How many streaks hold the run back. */
+        private var holding = 0
+
+        /** Listings in a row that met a folder of the vault that could not be listed. */
+        private var unlisted = 0
+
         init {
-            _held.value = 0
+            publish()
         }
 
         fun record(file: File, outcome: Outcome, snapshot: FileSnapshot): Streak {
@@ -170,17 +201,30 @@ class VaultRekeyer internal constructor(
         /** Forgets the files that are gone. */
         fun keepOnly(files: List<File>) {
             byFile.keys.retainAll(files.toHashSet())
-            _held.value = byFile.values.count { it.holds }
+            holding = byFile.values.count { it.holds }
+            publish()
         }
 
-        /** Some file has failed to read [GIVE_UP_AFTER] times in a row. */
-        val stuck: Boolean get() = byFile.values.any { it.outcome == Outcome.UNREADABLE && it.count >= GIVE_UP_AFTER }
+        /** Whether the vault's folders could all be listed; while one could not, it counts in [held] as one more. */
+        fun listed(all: Boolean) {
+            unlisted = if (all) 0 else unlisted + 1
+            publish()
+        }
+
+        /** Some file has failed to read [GIVE_UP_AFTER] times in a row, or the vault's folders to be listed. */
+        val stuck: Boolean
+            get() = unlisted >= GIVE_UP_AFTER || byFile.values.any { it.outcome == Outcome.UNREADABLE && it.count >= GIVE_UP_AFTER }
 
         fun givenUp(): List<Pair<File, Streak>> = byFile.filterValues { it.givenUp }.toList()
 
         private fun put(file: File, streak: Streak?) {
             val last = if (streak == null) byFile.remove(file) else byFile.put(file, streak)
-            _held.value += (if (streak?.holds == true) 1 else 0) - (if (last?.holds == true) 1 else 0)
+            holding += (if (streak?.holds == true) 1 else 0) - (if (last?.holds == true) 1 else 0)
+            publish()
+        }
+
+        private fun publish() {
+            _held.value = holding + (if (unlisted > 0) 1 else 0)
         }
     }
 
@@ -199,9 +243,9 @@ class VaultRekeyer internal constructor(
     }
 
     /** Re-seals everything to the pair of [keys], then drops the retired ones; see the class. */
-    private suspend fun rekey(keys: VaultKeys) {
-        // Only the upgrade retires a P-256 pair under a hybrid one; a password change during it keeps it retired.
-        val kind = if (keys is HybridKeys && keys.retired.any { it is P256Keys }) RekeyKind.UPGRADE else RekeyKind.PASSWORD
+    private suspend fun rekey(keys: HybridKeys) {
+        // Only the upgrade retires a P-256 pair; a password change during it keeps it retired.
+        val kind = if (keys.retired.any { it is P256Keys }) RekeyKind.UPGRADE else RekeyKind.PASSWORD
         val started = System.currentTimeMillis()
         root.walkTopDown().filter { it.isFile && it.name.endsWith(SUFFIX) }.forEach { it.delete() }
         val streaks = Streaks()
@@ -210,6 +254,15 @@ class VaultRekeyer internal constructor(
             // A write begun under the old pair can land after the listing, unseen by this pass.
             val writesBefore = vault.writesInFlight
             val files = candidates()
+            streaks.listed(files != null)
+            if (files == null) {
+                // What a folder that could not be listed holds may be sealed to a retired pair: no
+                // pass is clean without it.
+                if (streaks.stuck) return
+                cleanPasses = 0
+                delay(1000)
+                continue
+            }
             streaks.keepOnly(files)
             var resealed = 0
             var failed = 0
@@ -254,7 +307,7 @@ class VaultRekeyer internal constructor(
      * pairs. False, with nothing dropped, when a damaged file changed since it was judged: it is
      * judged anew, and the run goes on.
      */
-    private suspend fun finish(keys: VaultKeys, kind: RekeyKind, streaks: Streaks): Boolean {
+    private suspend fun finish(keys: HybridKeys, kind: RekeyKind, streaks: Streaks): Boolean {
         if (kind == RekeyKind.UPGRADE) {
             // Given up in version 1 or 2: no P-256 pair the vault holds reads it. One in version 3, or
             // that does not begin as a sealed file, is not the upgrade's to delete.
@@ -267,7 +320,7 @@ class VaultRekeyer internal constructor(
                     if (deleteIfUnchanged(file, streak.snapshot)) deleted++ else changed = true
                     streaks.remove(file)
                 }
-                if (deleted > 0) onDamagedDeleted(deleted)
+                reportDeleted(deleted)
                 changed
             }
             if (changed) return false
@@ -276,11 +329,33 @@ class VaultRekeyer internal constructor(
         currentCoroutineContext().ensureActive()
         // Dropped, and the step told of, even as the vault locks: the header is written whole either way.
         withContext(NonCancellable) {
-            vault.retireFinished(keys.recipient)
+            try {
+                vault.retireFinished(keys.recipient)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The run ends unsettled: the next unlock begins anew from what the header lists.
+                return@withContext
+            }
             afterEndStep(EndStep.PAIRS_DROPPED)
         }
         // The vault's state changed with the pairs dropped, and the run begun for it does the format pass.
         return true
+    }
+
+    /**
+     * Tells [onDamagedDeleted] that [count] damaged files are gone, if any. One that fails loses
+     * the count alone: the files are gone either way, and what was to follow goes on.
+     */
+    private suspend fun reportDeleted(count: Int) {
+        if (count == 0) return
+        try {
+            onDamagedDeleted(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nothing to undo, and nothing the run waits on.
+        }
     }
 
     /**
@@ -292,13 +367,15 @@ class VaultRekeyer internal constructor(
         val marker = File(root, "format-$target")
         if (marker.exists()) return
         val streaks = Streaks()
-        val older = olderFormat(target) ?: return
+        val older = olderFormat(target)
+        streaks.listed(older != null)
+        if (older == null) return
         if (keys.recipient is HybridRecipient) {
             // Sealed to a P-256 pair the vault no longer has. Deleted and counted as one, as the
             // damaged files of an upgrade are.
             val left = withContext(NonCancellable) {
                 val deleted = older.count { (file, snapshot) -> deleteIfUnchanged(file, snapshot) }
-                if (deleted > 0) onDamagedDeleted(deleted)
+                reportDeleted(deleted)
                 older.size - deleted
             }
             if (left == 0) markFormatCurrent(marker)
@@ -328,30 +405,34 @@ class VaultRekeyer internal constructor(
      * was read; null when a folder could not be listed: then nothing is known, and no marker must
      * say the vault is current.
      */
-    private fun olderFormat(target: Byte): List<Pair<File, FileSnapshot>>? {
-        val dirs = listOf(root) + listOf("media", "thumbs", "meta", QueuePreviews.DIR).map { File(root, it) }
-        if (dirs.any { it.isDirectory && it.list() == null }) return null
-        return candidates().mapNotNull { file ->
-            // Taken first: a file put in place after its version was read is not taken for it.
-            val snapshot = FileSnapshot.of(file)
-            val version = SealedFormat.versionOf(file)
-            if (version != null && version >= SealedFormat.OLDEST_VERSION && version < target) file to snapshot else null
-        }
+    private fun olderFormat(target: Byte): List<Pair<File, FileSnapshot>>? = candidates()?.mapNotNull { file ->
+        // Taken first: a file put in place after its version was read is not taken for it.
+        val snapshot = FileSnapshot.of(file)
+        val version = SealedFormat.versionOf(file)
+        if (version != null && version >= SealedFormat.OLDEST_VERSION && version < target) file to snapshot else null
     }
 
-    /** Every sealed file of the vault, finished writes only. */
-    private fun candidates(): List<File> {
+    /**
+     * Every sealed file of the vault, finished writes only; null when a folder that is there could
+     * not be listed: what it holds is not known.
+     */
+    private fun candidates(): List<File>? {
+        val items = ArrayList<File>()
         // The previews of the downloads listed are a cache, but one sealed like the rest.
-        val items = listOf("media", "thumbs", "meta", QueuePreviews.DIR).flatMap { dir ->
-            File(root, dir).listFiles { f -> f.isFile && !f.name.endsWith(".part") && !f.name.endsWith(".tmp") && !f.name.endsWith(SUFFIX) }
-                ?.toList().orEmpty()
+        for (dir in listOf("media", "thumbs", "meta", QueuePreviews.DIR)) {
+            items += listed(File(root, dir))
+                ?.filter { f -> f.isFile && !f.name.endsWith(".part") && !f.name.endsWith(".tmp") && !f.name.endsWith(SUFFIX) }
+                ?: return null
         }
         val blobs = listOf("index.bin", "config.bin", "cookies.bin", "downloads.bin").map { File(root, it) }.filter { it.isFile }
         // Set aside as unreadable, perhaps for want of a key the vault had then: the API keys of a
         // config.bin.corrupt among them. Left out, an old copy of the header would still read them.
-        val setAside = root.listFiles { f -> f.isFile && f.name.endsWith(CORRUPT) }?.toList().orEmpty()
+        val setAside = listed(root)?.filter { f -> f.isFile && f.name.endsWith(CORRUPT) } ?: return null
         return items + blobs + setAside
     }
+
+    /** What [folder] holds: nothing when there is no such folder, null when there is and it could not be listed. */
+    private fun listed(folder: File): List<File>? = listFolder(folder)?.toList() ?: if (folder.isDirectory) null else emptyList()
 
     /**
      * Re-seals [file], as [snapshot] found it before it was opened, if a retired pair sealed it, or
@@ -461,8 +542,10 @@ class VaultRekeyer internal constructor(
 }
 
 /**
- * A failure no later read of the same file will mend: the file fails its own check, or ends before
- * its own accounting says. A file cut short stays as short as it is: its length is part of what
- * [FileSnapshot] compares, so a file that grows or is replaced is judged anew.
+ * A failure no later read of the same file will mend: the file fails the format's own checks, a
+ * tag does not match, or it ends before its own accounting says; see [isSealedFormatFailure]. A
+ * failed read is not one, nor a provider short of an algorithm. A file cut short stays as short
+ * as it is: its length is part of what [FileSnapshot] compares, so a file that grows or is
+ * replaced is judged anew.
  */
-private fun Throwable?.isCorruption(): Boolean = this is GeneralSecurityException || this is EOFException
+private fun Throwable?.isCorruption(): Boolean = this?.isSealedFormatFailure() == true

@@ -11,8 +11,11 @@ import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.PrivateKey
 import java.security.interfaces.ECPublicKey
+import java.security.spec.InvalidKeySpecException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -83,6 +86,25 @@ class HybridKeys(
 ) : VaultKeys() {
     override fun withRetired(retired: List<VaultKeys>) = HybridKeys(recipient, privateKey, retired)
 }
+
+/**
+ * A sealed file that fails the format's own checks: a header no writer of the format makes, a
+ * file cut short of its own accounting, padding that is not the format's, or no pair at hand that
+ * opens it. Only the file's bytes and the keys decide it, so every read of the same bytes with the
+ * same keys fails the same way; a failed read, or a provider short of an algorithm, never throws it.
+ */
+class SealedFormatException(message: String, cause: Throwable? = null) : GeneralSecurityException(message, cause)
+
+/**
+ * Whether this is a sealed file failing the format's own checks, which no later read of the same
+ * bytes with the same keys will mend: a [SealedFormatException]; a chunk whose tag does not
+ * match, which AES-GCM reports as an [javax.crypto.AEADBadTagException], a [BadPaddingException]
+ * as a provider without that class reports it; or an end before the format's own accounting says.
+ * A failed read is not one, nor a provider short of an algorithm, though that is a
+ * [GeneralSecurityException] too.
+ */
+internal fun Throwable.isSealedFormatFailure(): Boolean =
+    this is SealedFormatException || this is BadPaddingException || this is EOFException
 
 /**
  * A file sealed to the vault's public key: a key encapsulation and HKDF-SHA256 wrapping a chunked
@@ -193,15 +215,15 @@ object SealedFormat {
         input.readFully(fixed)
         val buffer = ByteBuffer.wrap(fixed)
         val magic = ByteArray(MAGIC.size).also { buffer.get(it) }
-        if (!magic.contentEquals(MAGIC)) throw GeneralSecurityException("not a sealed vault file")
+        if (!magic.contentEquals(MAGIC)) throw SealedFormatException("not a sealed vault file")
         val version = buffer.get()
-        if (version !in OLDEST_VERSION..VERSION) throw GeneralSecurityException("unsupported sealed version $version")
+        if (version !in OLDEST_VERSION..VERSION) throw SealedFormatException("unsupported sealed version $version")
         val chunkSize = buffer.getInt()
-        if (chunkSize !in 1024..(16 shl 20)) throw GeneralSecurityException("bad chunk size")
+        if (chunkSize !in 1024..(16 shl 20)) throw SealedFormatException("bad chunk size")
         val salt = ByteArray(SALT).also { buffer.get(it) }
         val keyLength = buffer.getShort().toInt() and 0xffff
         if (version == VERSION) return readHybridHeader(input, fixed, chunkSize, salt, keyLength)
-        if (keyLength !in 1..512) throw GeneralSecurityException("bad key length")
+        if (keyLength !in 1..512) throw SealedFormatException("bad key length")
         val ephemeralKey = ByteArray(keyLength)
         input.readFully(ephemeralKey)
         return Header(fixed + ephemeralKey, version, chunkSize, salt, ephemeralKey)
@@ -209,16 +231,28 @@ object SealedFormat {
 
     /** Version 3 is strict: exact lengths, and a canonical P-384 key. */
     private fun readHybridHeader(input: RandomAccessFile, fixed: ByteArray, chunkSize: Int, salt: ByteArray, keyLength: Int): Header {
-        if (keyLength != EcCurve.P384.spkiBytes) throw GeneralSecurityException("bad key length")
+        if (keyLength != EcCurve.P384.spkiBytes) throw SealedFormatException("bad key length")
         val ephemeralKey = ByteArray(keyLength)
         input.readFully(ephemeralKey)
-        EcKeys.publicKey(ephemeralKey, EcCurve.P384)
+        headerKey { EcKeys.publicKey(ephemeralKey, EcCurve.P384) }
         val lengthField = ByteArray(2)
         input.readFully(lengthField)
-        if ((ByteBuffer.wrap(lengthField).getShort().toInt() and 0xffff) != MlKem.CIPHERTEXT_BYTES) throw GeneralSecurityException("bad ciphertext length")
+        if ((ByteBuffer.wrap(lengthField).getShort().toInt() and 0xffff) != MlKem.CIPHERTEXT_BYTES) throw SealedFormatException("bad ciphertext length")
         val kemCiphertext = ByteArray(MlKem.CIPHERTEXT_BYTES)
         input.readFully(kemCiphertext)
         return Header(fixed + ephemeralKey + lengthField + kemCiphertext, VERSION, chunkSize, salt, ephemeralKey, kemCiphertext)
+    }
+
+    /**
+     * A header's ephemeral key, as [decode] makes it: bytes that are not a key, or not a sound
+     * one, fail the format's own check. A provider short of an algorithm is let through as it is.
+     */
+    internal inline fun <T> headerKey(decode: () -> T): T = try {
+        decode()
+    } catch (e: InvalidKeyException) {
+        throw SealedFormatException("bad ephemeral key", e)
+    } catch (e: InvalidKeySpecException) {
+        throw SealedFormatException("bad ephemeral key", e)
     }
 
     /**
@@ -397,9 +431,14 @@ class SealedOutputStream(
     }
 }
 
-/** Random-access reader for a sealed file. Thread-safe; decrypted chunks never leave memory. */
-class SealedFile(file: File, keys: VaultKeys) : Closeable {
-    private val raf = RandomAccessFile(file, "r")
+/**
+ * Random-access reader for a sealed file. Thread-safe; decrypted chunks never leave memory.
+ * [open] gives the file's storage; tests make its reads fail.
+ */
+class SealedFile internal constructor(file: File, keys: VaultKeys, open: (File) -> RandomAccessFile) : Closeable {
+    constructor(file: File, keys: VaultKeys) : this(file, keys, { RandomAccessFile(it, "r") })
+
+    private val raf = open(file)
     private val header: SealedFormat.Header
     private lateinit var streamKey: SealedFormat.StreamKey
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -427,28 +466,33 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
             cipherChunk = header.chunkSize + SealedFormat.TAG
             fileLength = raf.length()
             val body = fileLength - header.bytes.size
-            if (body < SealedFormat.TAG) throw GeneralSecurityException("truncated sealed file")
+            if (body < SealedFormat.TAG) throw SealedFormatException("truncated sealed file")
             chunkCount = (body + cipherChunk - 1) / cipherChunk
             val lastLength = body - (chunkCount - 1) * cipherChunk
-            if (lastLength < SealedFormat.TAG) throw GeneralSecurityException("truncated sealed file")
+            if (lastLength < SealedFormat.TAG) throw SealedFormatException("truncated sealed file")
             val sealedLength = body - chunkCount * SealedFormat.TAG
             ciphertext = ByteArray(cipherChunk)
             plain = ByteArray(header.chunkSize)
             // Only the pairs of the file's kind, among the current and retired ones, can open it.
             val all = listOf(keys) + keys.retired
             val candidates = if (version == SealedFormat.VERSION) all.filterIsInstance<HybridKeys>() else all.filterIsInstance<P256Keys>()
-            if (candidates.isEmpty()) throw GeneralSecurityException("sealed to a key the vault no longer has")
+            if (candidates.isEmpty()) throw SealedFormatException("sealed to a key the vault no longer has")
             sealedTo = if (candidates.size == 1) {
                 streamKey = streamKeyFor(candidates[0])
                 candidates[0].recipient
             } else {
                 // Nothing in the header says which pair a file is sealed to; the first chunk tells.
+                // A tag that does not match says "not this pair". Anything else, a failed read
+                // among them, says nothing of the pair, and is thrown as it is.
                 candidates.firstOrNull { candidate ->
-                    runCatching {
-                        streamKey = streamKeyFor(candidate)
+                    streamKey = streamKeyFor(candidate)
+                    try {
                         load(0)
-                    }.isSuccess
-                }?.recipient ?: throw GeneralSecurityException("sealed to a key the vault no longer has")
+                        true
+                    } catch (e: BadPaddingException) {
+                        false
+                    }
+                }?.recipient ?: throw SealedFormatException("sealed to a key the vault no longer has")
             }
             size = if (header.padded) sealedLength - paddingLength(sealedLength) else sealedLength
         } catch (e: Exception) {
@@ -463,18 +507,18 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
      * that was not written by this format.
      */
     private fun paddingLength(sealedLength: Long): Int {
-        if (sealedLength < SealedFormat.TRAILER) throw GeneralSecurityException("missing padding")
+        if (sealedLength < SealedFormat.TRAILER) throw SealedFormatException("missing padding")
         val trailer = ByteArray(SealedFormat.TRAILER)
         readWithin(sealedLength, sealedLength - SealedFormat.TRAILER, trailer, 0, trailer.size)
         val padding = ByteBuffer.wrap(trailer).getInt()
-        if (padding < SealedFormat.TRAILER || padding > SealedFormat.MAX_PADDING || padding > sealedLength) throw GeneralSecurityException("bad padding")
+        if (padding < SealedFormat.TRAILER || padding > SealedFormat.MAX_PADDING || padding > sealedLength) throw SealedFormatException("bad padding")
         val zeros = ByteArray(minOf(padding - SealedFormat.TRAILER, 8 * 1024))
         var position = sealedLength - padding
         val end = sealedLength - SealedFormat.TRAILER
         while (position < end) {
             val n = readWithin(sealedLength, position, zeros, 0, minOf(zeros.size.toLong(), end - position).toInt())
             if (n <= 0) throw EOFException()
-            for (i in 0 until n) if (zeros[i] != 0.toByte()) throw GeneralSecurityException("bad padding")
+            for (i in 0 until n) if (zeros[i] != 0.toByte()) throw SealedFormatException("bad padding")
             position += n
         }
         return padding
@@ -482,11 +526,13 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
 
     private fun streamKeyFor(candidate: VaultKeys): SealedFormat.StreamKey = when (candidate) {
         is HybridKeys -> {
-            val kemCiphertext = header.kemCiphertext ?: throw GeneralSecurityException("no KEM ciphertext")
+            val kemCiphertext = header.kemCiphertext ?: throw SealedFormatException("no KEM ciphertext")
             SealedFormat.streamKey(HybridKem.decapsulate(candidate.privateKey, header.ephemeralKey, kemCiphertext), header, candidate.recipient)
         }
-        is P256Keys ->
-            SealedFormat.streamKey(EcKeys.agree(candidate.privateKey, EcKeys.legacyP256PublicKey(header.ephemeralKey)), header, candidate.recipient)
+        is P256Keys -> {
+            val ephemeral = SealedFormat.headerKey { EcKeys.legacyP256PublicKey(header.ephemeralKey) }
+            SealedFormat.streamKey(EcKeys.agree(candidate.privateKey, ephemeral), header, candidate.recipient)
+        }
     }
 
     /** Reads up to [length] bytes at [position]; returns -1 at the end. */

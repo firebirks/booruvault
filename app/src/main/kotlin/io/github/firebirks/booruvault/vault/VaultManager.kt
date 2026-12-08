@@ -424,12 +424,13 @@ class VaultManager(
     /**
      * Called once no file is sealed to a retired pair any more, every one re-sealed to
      * [resealedTo]: the retired pairs are forgotten, unless a password change since has retired
-     * [resealedTo] as well.
+     * [resealedTo] as well. A version 1 header keeps them: a password change 0.7.x left
+     * unfinished, which the upgrade finishes, with the re-keying it starts.
      */
     suspend fun retireFinished(resealedTo: Recipient) = mutex.withLock {
         withContext(Dispatchers.IO) {
             val current = header ?: return@withContext
-            if (current.retired.isEmpty()) return@withContext
+            if (current.retired.isEmpty() || current.version == 1) return@withContext
             if (!current.publicKey.fromBase64().contentEquals(resealedTo.encoded)) return@withContext
             val updated = current.copy(retired = emptyList())
             writeHeader(updated)
