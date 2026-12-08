@@ -52,8 +52,9 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  * vault to hybrid keys ([RekeyKind.UPGRADE]), which retires its P-256 pairs; a password change
  * during the upgrade keeps them retired, and the run an upgrade. Whether a run is due, and its
  * kind, are the header's to say ([VaultManager.rekeyPending], [VaultManager.upgradeResealing]),
- * not the pairs the unlock recovered: a pair the header lists that did not open is missing, not
- * gone ([VaultState.Unlocked.missingRetired]). Locking stops a run, and so does any change of the
+ * not the pairs the unlock recovered: a pair the header lists that could not be read for a reason
+ * that may pass is missing, not gone ([VaultState.Unlocked.missingRetired]), and one proven
+ * damaged is still listed until the end drops it. Locking stops a run, and so does any change of the
  * vault's keys; the next unlock, or the new keys, start a run anew, so a crash or an auto-lock
  * midway costs nothing. A P-256 pair with retired ones is a password change 0.7.x left
  * unfinished. While the header is still version 1, which a fingerprint opens without upgrading
@@ -329,8 +330,8 @@ class VaultRekeyer internal constructor(
             if (settled) {
                 // Judged with these keys alone: keys replaced meanwhile decide nothing.
                 if (vault.keys !== keys) return
-                // A pair the header lists did not open: what it sealed may be sound. Nothing is
-                // deleted and nothing dropped; the next unlock tries again.
+                // A pair the header lists could not be read for now: what it sealed may be sound.
+                // Nothing is deleted and nothing dropped; the next unlock tries again.
                 if (missing > 0) return
                 if (finish(keys, kind, streaks)) return
                 cleanPasses = 0

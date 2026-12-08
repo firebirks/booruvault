@@ -270,7 +270,7 @@ class VaultManager(
 
     /**
      * True when the last password entry on a version 1 vault opened it without upgrading it: the
-     * new header could not be written, or a retired pair it lists did not open. Cleared by an
+     * new header could not be written, or a retired entry it lists could not be read for now. Cleared by an
      * upgrade that succeeds, and at a lock.
      */
     val upgradeWriteFailed: StateFlow<Boolean> = _upgradeWriteFailed.asStateFlow()
