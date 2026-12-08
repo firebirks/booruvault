@@ -9,6 +9,7 @@ import java.security.InvalidKeyException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.NoSuchAlgorithmException
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.SecureRandom
@@ -96,6 +97,9 @@ object Aead {
     private const val NONCE = 12
     private const val TAG_BITS = 128
 
+    /** What a sealed blob holds beyond its plaintext: the nonce and the tag. */
+    const val OVERHEAD = NONCE + TAG_BITS / 8
+
     fun seal(key: ByteArray, plaintext: ByteArray, aad: ByteArray): ByteArray {
         val nonce = randomBytes(NONCE)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -150,13 +154,18 @@ object EciesBox {
             .putShort(ephemeralKey.size.toShort()).put(ephemeralKey).put(box).array()
     }
 
-    /** Throws [GeneralSecurityException] when [keys] are not the pair the box was sealed to. */
+    /**
+     * Throws [GeneralSecurityException] when [keys] are not the pair the box was sealed to, or the
+     * box was altered: a tag that does not match ([javax.crypto.BadPaddingException]), or the box's
+     * own bytes, its lengths or its ephemeral key, failing their checks ([BoxFormatException]).
+     */
     fun open(keys: P256Keys, blob: ByteArray, aad: ByteArray): ByteArray {
-        if (blob.size < 2) throw GeneralSecurityException("box too short")
+        if (blob.size < 2) throw BoxFormatException("box too short")
         val length = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
-        if (length !in 1..512 || blob.size < 2 + length) throw GeneralSecurityException("bad box")
+        if (length !in 1..512 || blob.size < 2 + length + Aead.OVERHEAD) throw BoxFormatException("bad box")
         val ephemeralKey = blob.copyOfRange(2, 2 + length)
-        val key = boxKey(EcKeys.agree(keys.privateKey, EcKeys.legacyP256PublicKey(ephemeralKey)), ephemeralKey, keys.recipient)
+        val ephemeral = boxFormat { EcKeys.legacyP256PublicKey(ephemeralKey) }
+        val key = boxKey(EcKeys.agree(keys.privateKey, ephemeral), ephemeralKey, keys.recipient)
         return try {
             Aead.open(key, blob.copyOfRange(2 + length, blob.size), aad + ephemeralKey)
         } finally {
@@ -169,6 +178,24 @@ object EciesBox {
     } finally {
         shared.fill(0)
     }
+}
+
+/**
+ * A box ([EciesBox], [HybridBox]) whose own bytes fail their checks: lengths that do not hold, or
+ * an ephemeral key that does not decode. The box's bytes alone decide it, as they decide a
+ * [SealedFormatException]; a provider short of an algorithm never throws it.
+ */
+class BoxFormatException(message: String, cause: Throwable? = null) : GeneralSecurityException(message, cause)
+
+/** [decode] of a box's own bytes: what fails it, a provider short of an algorithm aside, is the box's [BoxFormatException]. */
+internal inline fun <T> boxFormat(decode: () -> T): T = try {
+    decode()
+} catch (e: BoxFormatException) {
+    throw e
+} catch (e: NoSuchAlgorithmException) {
+    throw e
+} catch (e: GeneralSecurityException) {
+    throw BoxFormatException("bad box", e)
 }
 
 /** The two named curves the vault uses, with the size of a canonical uncompressed X.509 public key on each. */

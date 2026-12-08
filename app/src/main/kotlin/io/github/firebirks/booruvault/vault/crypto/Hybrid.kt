@@ -183,21 +183,31 @@ object HybridBox {
             .put(box).array()
     }
 
-    /** Throws [GeneralSecurityException] when [key] is not the pair the box was sealed to, or the box was altered. */
-    fun open(key: HybridPrivateKey, recipient: HybridPublicKey, blob: ByteArray, aad: ByteArray): ByteArray =
-        parsing(blob, "box") { buffer ->
-            if (buffer.u16() != EcCurve.P384.spkiBytes) throw GeneralSecurityException("bad box")
-            val ephemeralKey = buffer.bytes(EcCurve.P384.spkiBytes)
-            if (buffer.u16() != MlKem.CIPHERTEXT_BYTES) throw GeneralSecurityException("bad box")
-            val ciphertext = buffer.bytes(MlKem.CIPHERTEXT_BYTES)
-            val sealed = buffer.bytes(buffer.remaining())
-            val derived = boxKey(HybridKem.decapsulate(key, ephemeralKey, ciphertext), ephemeralKey, ciphertext, recipient)
-            try {
-                Aead.open(derived, sealed, aad + ephemeralKey + ciphertext)
-            } finally {
-                derived.fill(0)
+    /**
+     * Throws [GeneralSecurityException] when [key] is not the pair the box was sealed to, or the
+     * box was altered: a tag that does not match ([javax.crypto.BadPaddingException]), or the box's
+     * own bytes, its lengths or its ephemeral key, failing their checks ([BoxFormatException]),
+     * which are made before any key is used.
+     */
+    fun open(key: HybridPrivateKey, recipient: HybridPublicKey, blob: ByteArray, aad: ByteArray): ByteArray {
+        val (ephemeralKey, ciphertext, sealed) = boxFormat {
+            parsing(blob, "box") { buffer ->
+                if (buffer.u16() != EcCurve.P384.spkiBytes) throw GeneralSecurityException("bad box")
+                val ephemeralKey = buffer.bytes(EcCurve.P384.spkiBytes)
+                if (buffer.u16() != MlKem.CIPHERTEXT_BYTES) throw GeneralSecurityException("bad box")
+                val ciphertext = buffer.bytes(MlKem.CIPHERTEXT_BYTES)
+                if (buffer.remaining() < Aead.OVERHEAD) throw GeneralSecurityException("bad box")
+                EcKeys.publicKey(ephemeralKey, EcCurve.P384)
+                Triple(ephemeralKey, ciphertext, buffer.bytes(buffer.remaining()))
             }
         }
+        val derived = boxKey(HybridKem.decapsulate(key, ephemeralKey, ciphertext), ephemeralKey, ciphertext, recipient)
+        try {
+            return Aead.open(derived, sealed, aad + ephemeralKey + ciphertext)
+        } finally {
+            derived.fill(0)
+        }
+    }
 
     private fun boxKey(ikm: ByteArray, ephemeralKey: ByteArray, ciphertext: ByteArray, recipient: HybridPublicKey): ByteArray = try {
         Hkdf.derive(ikm, ByteArray(0), INFO + ephemeralKey + ciphertext + recipient.encoded, 32)

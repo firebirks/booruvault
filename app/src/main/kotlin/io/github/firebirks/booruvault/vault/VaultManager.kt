@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.Aead
+import io.github.firebirks.booruvault.vault.crypto.BoxFormatException
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.EciesBox
@@ -33,10 +34,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.nio.BufferUnderflowException
 import java.security.GeneralSecurityException
-import java.security.InvalidKeyException
-import java.security.spec.InvalidKeySpecException
+import java.security.NoSuchAlgorithmException
+import java.security.ProviderException
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 
@@ -145,8 +145,10 @@ class VaultManager(
     private val json: Json,
     /** Turns a password into the key that wraps the private key: Argon2id, slow by design. */
     private val derive: (CharArray, KdfParams) -> ByteArray = Kdf::derive,
-    /** Called before each retired entry is opened; tests throw from it, for a failure that may pass. */
+    /** Called before each retired entry's box is opened; tests throw from it, for a failure that may pass. */
     private val openingRetired: (RetiredKey) -> Unit = {},
+    /** Called before each retired entry's public key is decoded again; tests throw from it. */
+    private val decodingRetiredKey: (RetiredKey) -> Unit = {},
     /**
      * Called once a header written by an upgrade or a password change has dropped the biometric
      * copy of the key: the Keystore key that wrapped it opens nothing the vault uses any more, and
@@ -270,8 +272,8 @@ class VaultManager(
 
     /**
      * True when the last password entry on a version 1 vault opened it without upgrading it: the
-     * new header could not be written, or a retired entry it lists could not be read for now. Cleared by an
-     * upgrade that succeeds, and at a lock.
+     * new header could not be written, or a retired entry it lists could not be read for now.
+     * Cleared by an upgrade that succeeds, and at a lock.
      */
     val upgradeWriteFailed: StateFlow<Boolean> = _upgradeWriteFailed.asStateFlow()
 
@@ -449,9 +451,9 @@ class VaultManager(
      * For a vault open on P-256 keys, a fingerprint's doing: the same upgrade a password entry does,
      * done in place. [password] is wiped. [UpgradeResult.WRONG_PASSWORD] and [UpgradeResult.FAILED]
      * leave the vault as it was, FAILED also when a retired entry could not be read for a reason
-     * that may pass;
-     * a vault locked meanwhile stays locked, with the header upgraded. Throws [KdfMemoryException],
-     * the vault left as it was, when the password cannot be turned into a key for want of memory.
+     * that may pass; a vault locked meanwhile stays locked, with the header upgraded. Throws
+     * [KdfMemoryException], the vault left as it was, when the password cannot be turned into a
+     * key for want of memory.
      */
     suspend fun upgrade(password: CharArray): UpgradeResult = mutex.withLock {
         withContext(Dispatchers.Default) {
@@ -543,7 +545,10 @@ class VaultManager(
         return built
     }
 
-    /** Throws [VaultHeaderException] when a retired entry of the header [opened] came from could not be read for now. */
+    /**
+     * Throws [VaultHeaderException] when a retired entry of the header [opened] came from could not
+     * be read for now.
+     */
     private fun requireAllRetired(opened: Opened) {
         if (opened.unknown > 0) throw VaultHeaderException("a retired key the vault header lists could not be read")
     }
@@ -603,34 +608,58 @@ class VaultManager(
         class Recovered(val keys: VaultKeys) : Retired
 
         /**
-         * Proven damaged: with the right key, its box fails authentication or does not parse, or
-         * what it holds is not a key of its kind, or not the pair of its public key. It can never
-         * yield its pair: it is dropped with the next header written.
+         * Proven damaged, by the entry's own bytes: with the right key, its box fails
+         * authentication or its own checks, or what the box authenticates is not a key of its kind,
+         * or not the pair of its public key. It can never yield its pair: it is dropped with the
+         * next header written. [why] names the failure, which a second read must meet again.
          */
-        data object Damaged : Retired
+        class Damaged(val why: String) : Retired
 
         /** Failed in a way that may pass, a provider short of an algorithm for one: missing. */
         data object Unknown : Retired
     }
 
-    /** [keys] together with the retired pairs of [current] that they can recover, and how many could not be read for now. */
+    /** What the entry's own bytes, or what its box authenticates, failed to decode as; see [provenDamage]. */
+    private class EntryDamage(cause: Throwable) : Exception(cause)
+
+    /**
+     * [keys] together with the retired pairs of [current] that they can recover, and how many
+     * could not be read for now. A verdict of damage drops the entry for good, and the files only
+     * it opened with it: it does not rest on one read of `vault.json`. The header is read again
+     * from storage, and the entry is damaged only if it is there with the same bytes and fails
+     * the same way; anything else is a failure that may pass.
+     */
     private fun withRetired(current: VaultHeader, keys: VaultKeys): Opened {
         if (current.retired.isEmpty()) return Opened(keys, 0)
-        val judged = when (keys) {
-            is P256Keys -> current.retired.map { retiredV1(it, keys) }
-            is HybridKeys -> current.retired.map { retiredV2(it, keys) }
+        val first = current.retired.map { judgeRetired(it, keys) }
+        val fresh = if (first.any { it is Retired.Damaged }) runCatching { readHeader() }.getOrNull() else null
+        val judged = first.mapIndexed { i, verdict ->
+            if (verdict !is Retired.Damaged) return@mapIndexed verdict
+            val again = fresh?.retired?.firstOrNull { it == current.retired[i] } ?: return@mapIndexed Retired.Unknown
+            when (val second = judgeRetired(again, keys)) {
+                is Retired.Damaged -> if (second.why == verdict.why) second else Retired.Unknown
+                is Retired.Recovered -> Retired.Unknown.also { second.keys.destroyPrivateKeys() }
+                Retired.Unknown -> Retired.Unknown
+            }
         }
         val recovered = judged.filterIsInstance<Retired.Recovered>().map { it.keys }
         return Opened(keys.withRetired(recovered), judged.count { it == Retired.Unknown })
     }
 
+    private fun judgeRetired(entry: RetiredKey, keys: VaultKeys): Retired = when (keys) {
+        is P256Keys -> retiredV1(entry, keys)
+        is HybridKeys -> retiredV2(entry, keys)
+    }
+
     /** The pair [entry] of a version 1 header holds, under the vault's P-256 [keys]; see [Retired]. */
     private fun retiredV1(entry: RetiredKey, keys: P256Keys): Retired = judgingRetired {
+        val box = entryBytes { entry.boxedPrivateKey.fromBase64() }
         openingRetired(entry)
-        val pkcs8 = EciesBox.open(keys, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V1)
+        val pkcs8 = EciesBox.open(keys, box, RETIRED_AAD_V1)
         try {
-            val pair = P256Keys(P256Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
-            if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged
+            val privateKey = entryBytes { EcKeys.privateKey(pkcs8, EcCurve.P256) }
+            val pair = P256Keys(retiredPublicKey(entry, P256Recipient::fromEncoded), privateKey)
+            if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged(NOT_A_PAIR)
         } finally {
             pkcs8.fill(0)
         }
@@ -638,51 +667,80 @@ class VaultManager(
 
     /** As [retiredV1], for a version 2 header, whose entries are of either kind. */
     private fun retiredV2(entry: RetiredKey, keys: HybridKeys): Retired = judgingRetired {
+        if (entry.kind != RetiredKey.P256 && entry.kind != RetiredKey.HYBRID) return@judgingRetired Retired.Damaged("kind ${entry.kind}")
+        val box = entryBytes { entry.boxedPrivateKey.fromBase64() }
         openingRetired(entry)
-        val plain = HybridBox.open(keys.privateKey, keys.recipient.key, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V2)
+        val plain = HybridBox.open(keys.privateKey, keys.recipient.key, box, RETIRED_AAD_V2)
         try {
-            val publicKey = entry.publicKey.fromBase64()
-            when (entry.kind) {
-                RetiredKey.P256 -> {
-                    val pair = P256Keys(P256Recipient.fromEncoded(publicKey), EcKeys.privateKey(plain, EcCurve.P256))
-                    if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged
-                }
-                RetiredKey.HYBRID -> {
-                    val privateKey = HybridPrivateKey.decode(plain)
-                    try {
-                        val pair = HybridKeys(HybridRecipient.fromEncoded(publicKey), privateKey)
-                        if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged.also { privateKey.wipe() }
-                    } catch (e: Throwable) {
+            if (entry.kind == RetiredKey.P256) {
+                val privateKey = entryBytes { EcKeys.privateKey(plain, EcCurve.P256) }
+                val pair = P256Keys(retiredPublicKey(entry, P256Recipient::fromEncoded), privateKey)
+                if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged(NOT_A_PAIR)
+            } else {
+                val privateKey = entryBytes { HybridPrivateKey.decode(plain) }
+                try {
+                    val pair = HybridKeys(retiredPublicKey(entry, HybridRecipient::fromEncoded), privateKey)
+                    if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) {
+                        Retired.Recovered(pair)
+                    } else {
                         privateKey.wipe()
-                        throw e
+                        Retired.Damaged(NOT_A_PAIR)
                     }
+                } catch (e: Throwable) {
+                    privateKey.wipe()
+                    throw e
                 }
-                else -> Retired.Damaged
             }
         } finally {
             plain.fill(0)
         }
     }
 
+    /**
+     * [entry]'s public key, decoded as [readHeader] decoded it when the header was read: one that
+     * fails now fails for a reason that may pass, not for the entry's bytes.
+     */
+    private fun <R> retiredPublicKey(entry: RetiredKey, decode: (ByteArray) -> R): R {
+        decodingRetiredKey(entry)
+        return decode(entry.publicKey.fromBase64())
+    }
+
+    /**
+     * [decode] of the entry's own bytes, or of what its box authenticates: what fails it is the
+     * entry's, a provider short of an algorithm aside, and is thrown as [EntryDamage].
+     */
+    private inline fun <T> entryBytes(decode: () -> T): T = try {
+        decode()
+    } catch (e: NoSuchAlgorithmException) {
+        throw e
+    } catch (e: GeneralSecurityException) {
+        throw EntryDamage(e)
+    } catch (e: IllegalArgumentException) {
+        // Base64 that does not decode.
+        throw EntryDamage(e)
+    }
+
     /** [open]'s verdict on a retired entry, or one drawn from what it threw; see [provenDamage]. */
     private inline fun judgingRetired(open: () -> Retired): Retired = try {
         open()
     } catch (e: Exception) {
-        if (provenDamage(e)) Retired.Damaged else Retired.Unknown
+        if (provenDamage(e)) Retired.Damaged(generateSequence<Throwable>(e) { it.cause }.joinToString(" < ") { it.javaClass.name }) else Retired.Unknown
     }
 
     /**
      * Whether [e], met opening a retired entry once the vault's own key has opened, is the entry's
-     * own doing, which no later try mends: a box that fails authentication, bytes that do not
-     * parse, a key in it that does not decode or is refused. The format's own checks throw a plain
-     * [GeneralSecurityException], with no cause or a parse failure as one. A provider short of an
-     * algorithm, or any other runtime failure, is not proof.
+     * own doing, which no later try mends: a box whose tag does not match
+     * ([BadPaddingException], which only the AEAD itself throws), a box whose own bytes fail their
+     * checks ([BoxFormatException]), or the entry's bytes, or what its box authenticates, that do
+     * not decode ([EntryDamage]). Nothing else is proof: a key a provider refuses as it is set up,
+     * the entry's public key failing to decode again, which it did when the header was read. Nor
+     * is any failure with a provider short of an algorithm, a provider's own failure or an
+     * [Error] among its causes.
      */
-    private fun provenDamage(e: Throwable): Boolean = when (e) {
-        is BadPaddingException, is InvalidKeyException, is InvalidKeySpecException -> true
-        is IllegalArgumentException, is BufferUnderflowException -> true
-        is GeneralSecurityException -> e.javaClass == GeneralSecurityException::class.java && e.cause.let { it == null || provenDamage(it) }
-        else -> false
+    private fun provenDamage(e: Throwable): Boolean {
+        val chain = generateSequence(e) { it.cause }.toList()
+        if (chain.any { it is NoSuchAlgorithmException || it is ProviderException || it is Error }) return false
+        return e is EntryDamage || e is BoxFormatException || e is BadPaddingException
     }
 
     /**
@@ -971,5 +1029,8 @@ class VaultManager(
         val PASSWORD_AAD_V2 = "BooruVault private key v2".toByteArray()
         val RETIRED_AAD_V1 = "BooruVault retired key v1".toByteArray()
         val RETIRED_AAD_V2 = "BooruVault retired key v2".toByteArray()
+
+        /** Why a retired entry whose box opened is damaged: what it holds is not its public key's pair. */
+        const val NOT_A_PAIR = "not the pair of its public key"
     }
 }

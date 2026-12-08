@@ -33,8 +33,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.math.BigInteger
+import java.security.InvalidKeyException
 import java.security.NoSuchAlgorithmException
 import java.security.interfaces.ECPrivateKey
+import java.security.spec.InvalidKeySpecException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -233,6 +235,61 @@ class MissingRetiredKeyTest {
         assertEquals(UpgradeResult.FAILED, vault.upgrade("pw".toCharArray()))
         assertArrayEquals(before, File(root, "vault.json").readBytes())
         assertTrue(vault.keys is P256Keys)
+    }
+
+    @Test
+    fun aProviderFailureAtTheOpenIsNoProofOfDamage() = runBlocking {
+        // As JCA says a provider it could not set up: a key "no installed provider supports", or one
+        // a provider refuses, at the open, which is no decoding of the entry's bytes.
+        val failures = listOf(
+            InvalidKeyException("No installed provider supports this key", NoSuchAlgorithmException("could not instantiate")),
+            InvalidKeyException("refused by the provider"),
+        )
+        for (failure in failures) {
+            val root = tmp.newFolder()
+            LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+            val before = File(root, "vault.json").readBytes()
+            val vault = VaultManager(root, json, openingRetired = { throw failure })
+            assertTrue(vault.unlock("pw".toCharArray()))
+            assertTrue(failure.message, vault.keys is P256Keys)
+            assertEquals(failure.message, 1, vault.missingRetired.value)
+            assertArrayEquals(failure.message, before, File(root, "vault.json").readBytes())
+        }
+    }
+
+    @Test
+    fun aPublicKeyThatFailsToDecodeAgainIsNoProofOfDamage() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val before = File(root, "vault.json").readBytes()
+        // Decoded when the header was read: failing now, it fails as a native parse short of memory would.
+        val vault = VaultManager(root, json, decodingRetiredKey = { throw InvalidKeySpecException("the parse could not finish") })
+        assertTrue(vault.unlock("pw".toCharArray()))
+        assertTrue(vault.keys is P256Keys)
+        assertEquals(1, vault.missingRetired.value)
+        assertArrayEquals(before, File(root, "vault.json").readBytes())
+    }
+
+    @Test
+    fun aBoxThatStorageGivesBackWholeIsNoProofOfDamage() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val whole = File(root, "vault.json").readBytes()
+        val v1 = header(root)
+        writeHeader(root, v1.copy(retired = listOf(v1.retired.single().let { it.copy(boxedPrivateKey = flipLast(it.boxedPrivateKey)) })))
+        // The vault reads its header with a box that fails; read again, the header holds it whole.
+        val vault = VaultManager(root, json)
+        File(root, "vault.json").writeBytes(whole)
+
+        assertTrue(vault.unlock("pw".toCharArray()))
+        assertTrue(vault.keys is P256Keys)
+        assertEquals(1, vault.missingRetired.value)
+        assertArrayEquals(whole, File(root, "vault.json").readBytes())
+
+        // The next start reads it whole, and the upgrade keeps the pair.
+        val again = VaultManager(root, json)
+        assertTrue(again.unlock("pw".toCharArray()))
+        assertEquals(2, header(root).retired.size)
     }
 
     // Proven damage: dropped.
