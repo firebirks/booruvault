@@ -15,6 +15,7 @@ import io.github.firebirks.booruvault.vault.crypto.HybridPublicKey
 import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.Kdf
 import io.github.firebirks.booruvault.vault.crypto.KdfParams
+import io.github.firebirks.booruvault.vault.crypto.KeyBytes
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.Recipient
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.BufferUnderflowException
 import java.security.GeneralSecurityException
 import java.security.NoSuchAlgorithmException
 import java.security.ProviderException
@@ -149,6 +151,11 @@ class VaultManager(
     private val openingRetired: (RetiredKey) -> Unit = {},
     /** Called before each retired entry's public key is decoded again; tests throw from it. */
     private val decodingRetiredKey: (RetiredKey) -> Unit = {},
+    /**
+     * Called as what a retired entry's box authenticates is decoded; tests throw from it, as the
+     * platform's decoding would.
+     */
+    private val decodingRetiredContent: (RetiredKey) -> Unit = {},
     /**
      * Called once a header written by an upgrade or a password change has dropped the biometric
      * copy of the key: the Keystore key that wrapped it opens nothing the vault uses any more, and
@@ -631,16 +638,27 @@ class VaultManager(
      */
     private fun withRetired(current: VaultHeader, keys: VaultKeys): Opened {
         if (current.retired.isEmpty()) return Opened(keys, 0)
-        val first = current.retired.map { judgeRetired(it, keys) }
-        val fresh = if (first.any { it is Retired.Damaged }) runCatching { readHeader() }.getOrNull() else null
-        val judged = first.mapIndexed { i, verdict ->
-            if (verdict !is Retired.Damaged) return@mapIndexed verdict
-            val again = fresh?.retired?.firstOrNull { it == current.retired[i] } ?: return@mapIndexed Retired.Unknown
-            when (val second = judgeRetired(again, keys)) {
-                is Retired.Damaged -> if (second.why == verdict.why) second else Retired.Unknown
-                is Retired.Recovered -> Retired.Unknown.also { second.keys.destroyPrivateKeys() }
-                Retired.Unknown -> Retired.Unknown
+        val judged = ArrayList<Retired>(current.retired.size)
+        try {
+            for (entry in current.retired) judged += judgeRetired(entry, keys)
+            val fresh = if (judged.any { it is Retired.Damaged }) runCatching { readHeader() }.getOrNull() else null
+            for (i in judged.indices) {
+                val verdict = judged[i] as? Retired.Damaged ?: continue
+                val again = fresh?.retired?.firstOrNull { it == current.retired[i] }
+                judged[i] = if (again == null) {
+                    Retired.Unknown
+                } else {
+                    when (val second = judgeRetired(again, keys)) {
+                        is Retired.Damaged -> if (second.why == verdict.why) second else Retired.Unknown
+                        is Retired.Recovered -> Retired.Unknown.also { second.keys.destroyPrivateKeys() }
+                        Retired.Unknown -> Retired.Unknown
+                    }
+                }
             }
+        } catch (e: Throwable) {
+            // Whatever stopped the judging, the pairs it had recovered go to no one.
+            judged.filterIsInstance<Retired.Recovered>().forEach { it.keys.destroyPrivateKeys() }
+            throw e
         }
         val recovered = judged.filterIsInstance<Retired.Recovered>().map { it.keys }
         return Opened(keys.withRetired(recovered), judged.count { it == Retired.Unknown })
@@ -657,7 +675,10 @@ class VaultManager(
         openingRetired(entry)
         val pkcs8 = EciesBox.open(keys, box, RETIRED_AAD_V1)
         try {
-            val privateKey = entryBytes { EcKeys.privateKey(pkcs8, EcCurve.P256) }
+            val privateKey = entryBytes({ KeyBytes.wellFormedPrivate(pkcs8, EcCurve.P256) }) {
+                decodingRetiredContent(entry)
+                EcKeys.privateKey(pkcs8, EcCurve.P256)
+            }
             val pair = P256Keys(retiredPublicKey(entry, P256Recipient::fromEncoded), privateKey)
             if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged(NOT_A_PAIR)
         } finally {
@@ -673,11 +694,17 @@ class VaultManager(
         val plain = HybridBox.open(keys.privateKey, keys.recipient.key, box, RETIRED_AAD_V2)
         try {
             if (entry.kind == RetiredKey.P256) {
-                val privateKey = entryBytes { EcKeys.privateKey(plain, EcCurve.P256) }
+                val privateKey = entryBytes({ KeyBytes.wellFormedPrivate(plain, EcCurve.P256) }) {
+                    decodingRetiredContent(entry)
+                    EcKeys.privateKey(plain, EcCurve.P256)
+                }
                 val pair = P256Keys(retiredPublicKey(entry, P256Recipient::fromEncoded), privateKey)
                 if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged(NOT_A_PAIR)
             } else {
-                val privateKey = entryBytes { HybridPrivateKey.decode(plain) }
+                val privateKey = entryBytes({ HybridPrivateKey.wellFormed(plain) }) {
+                    decodingRetiredContent(entry)
+                    HybridPrivateKey.decode(plain)
+                }
                 try {
                     val pair = HybridKeys(retiredPublicKey(entry, HybridRecipient::fromEncoded), privateKey)
                     if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) {
@@ -707,13 +734,16 @@ class VaultManager(
 
     /**
      * [decode] of the entry's own bytes, or of what its box authenticates: what fails it is the
-     * entry's, a provider short of an algorithm aside, and is thrown as [EntryDamage].
+     * entry's, and is thrown as [EntryDamage]. Not a provider short of an algorithm; nor a refusal
+     * of bytes that [wellFormed], BouncyCastle's own reading, finds sound: the platform refused
+     * them for its own reasons, and that failure is thrown as it is.
      */
-    private inline fun <T> entryBytes(decode: () -> T): T = try {
+    private inline fun <T> entryBytes(wellFormed: () -> Boolean = { false }, decode: () -> T): T = try {
         decode()
     } catch (e: NoSuchAlgorithmException) {
         throw e
     } catch (e: GeneralSecurityException) {
+        if (wellFormed()) throw e
         throw EntryDamage(e)
     } catch (e: IllegalArgumentException) {
         // Base64 that does not decode.
@@ -724,8 +754,11 @@ class VaultManager(
     private inline fun judgingRetired(open: () -> Retired): Retired = try {
         open()
     } catch (e: Exception) {
-        if (provenDamage(e)) Retired.Damaged(generateSequence<Throwable>(e) { it.cause }.joinToString(" < ") { it.javaClass.name }) else Retired.Unknown
+        if (provenDamage(e)) Retired.Damaged(causes(e).joinToString(" < ") { it.javaClass.name }) else Retired.Unknown
     }
+
+    /** [e] and its causes, as far as a sane chain goes: a cycle among them ends there. */
+    private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause }.take(16).toList()
 
     /**
      * Whether [e], met opening a retired entry once the vault's own key has opened, is the entry's
@@ -734,12 +767,14 @@ class VaultManager(
      * checks ([BoxFormatException]), or the entry's bytes, or what its box authenticates, that do
      * not decode ([EntryDamage]). Nothing else is proof: a key a provider refuses as it is set up,
      * the entry's public key failing to decode again, which it did when the header was read. Nor
-     * is any failure with a provider short of an algorithm, a provider's own failure or an
-     * [Error] among its causes.
+     * is any failure with a provider short of an algorithm, a provider's own failure, an [Error],
+     * or a runtime failure among its causes, the parsers' own aside (Base64 that does not decode,
+     * a buffer read past its end): a native allocation that fails surfaces as one.
      */
     private fun provenDamage(e: Throwable): Boolean {
-        val chain = generateSequence(e) { it.cause }.toList()
+        val chain = causes(e)
         if (chain.any { it is NoSuchAlgorithmException || it is ProviderException || it is Error }) return false
+        if (chain.any { it is RuntimeException && it !is IllegalArgumentException && it !is BufferUnderflowException }) return false
         return e is EntryDamage || e is BoxFormatException || e is BadPaddingException
     }
 

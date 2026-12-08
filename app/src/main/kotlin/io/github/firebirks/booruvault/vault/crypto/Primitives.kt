@@ -164,7 +164,7 @@ object EciesBox {
         val length = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
         if (length !in 1..512 || blob.size < 2 + length + Aead.OVERHEAD) throw BoxFormatException("bad box")
         val ephemeralKey = blob.copyOfRange(2, 2 + length)
-        val ephemeral = boxFormat { EcKeys.legacyP256PublicKey(ephemeralKey) }
+        val ephemeral = ephemeralKeyOfBox(ephemeralKey, EcCurve.P256) { EcKeys.legacyP256PublicKey(ephemeralKey) }
         val key = boxKey(EcKeys.agree(keys.privateKey, ephemeral), ephemeralKey, keys.recipient)
         return try {
             Aead.open(key, blob.copyOfRange(2 + length, blob.size), aad + ephemeralKey)
@@ -187,7 +187,7 @@ object EciesBox {
  */
 class BoxFormatException(message: String, cause: Throwable? = null) : GeneralSecurityException(message, cause)
 
-/** [decode] of a box's own bytes: what fails it, a provider short of an algorithm aside, is the box's [BoxFormatException]. */
+/** [decode] of a box's own layout: what fails it, a provider short of an algorithm aside, is the box's [BoxFormatException]. */
 internal inline fun <T> boxFormat(decode: () -> T): T = try {
     decode()
 } catch (e: BoxFormatException) {
@@ -196,6 +196,20 @@ internal inline fun <T> boxFormat(decode: () -> T): T = try {
     throw e
 } catch (e: GeneralSecurityException) {
     throw BoxFormatException("bad box", e)
+}
+
+/**
+ * [decode] of a box's ephemeral key, [spki] on [curve]. Refused, it is the box's
+ * [BoxFormatException] only when [KeyBytes] refuses the same bytes too: a key BouncyCastle reads
+ * whole was refused for the platform's own reasons, and that failure is thrown as it is.
+ */
+internal inline fun <T> ephemeralKeyOfBox(spki: ByteArray, curve: EcCurve, decode: () -> T): T = try {
+    decode()
+} catch (e: NoSuchAlgorithmException) {
+    throw e
+} catch (e: GeneralSecurityException) {
+    if (KeyBytes.wellFormedPublic(spki, curve)) throw e
+    throw BoxFormatException("bad ephemeral key", e)
 }
 
 /** The two named curves the vault uses, with the size of a canonical uncompressed X.509 public key on each. */

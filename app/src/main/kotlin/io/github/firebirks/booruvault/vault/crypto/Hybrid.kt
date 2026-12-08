@@ -84,6 +84,28 @@ class HybridPrivateKey(val ec: PrivateKey, val kemSeed: ByteArray) {
     }
 
     companion object {
+        /**
+         * Whether [blob] has the layout [decode] reads, its P-384 key well formed as BouncyCastle
+         * reads it ([KeyBytes]): a second opinion on a refusal by the platform. Nothing is thrown;
+         * the key's bytes copied out are wiped.
+         */
+        fun wellFormed(blob: ByteArray): Boolean {
+            var pkcs8: ByteArray? = null
+            return try {
+                val buffer = ByteBuffer.wrap(blob)
+                val magic = ByteArray(PRIVATE_MAGIC.size).also { buffer.get(it) }
+                val n = buffer.u16()
+                if (!magic.contentEquals(PRIVATE_MAGIC) || n !in 1..512 || n > buffer.remaining()) return false
+                pkcs8 = ByteArray(n).also { buffer.get(it) }
+                buffer.remaining() == 2 + MlKem.SEED_BYTES && buffer.u16() == MlKem.SEED_BYTES &&
+                    KeyBytes.wellFormedPrivate(pkcs8, EcCurve.P384)
+            } catch (e: RuntimeException) {
+                false
+            } finally {
+                pkcs8?.fill(0)
+            }
+        }
+
         fun decode(blob: ByteArray): HybridPrivateKey = parsing(blob, "hybrid private key") { buffer ->
             buffer.magic(PRIVATE_MAGIC)
             val n = buffer.u16()
@@ -197,10 +219,10 @@ object HybridBox {
                 if (buffer.u16() != MlKem.CIPHERTEXT_BYTES) throw GeneralSecurityException("bad box")
                 val ciphertext = buffer.bytes(MlKem.CIPHERTEXT_BYTES)
                 if (buffer.remaining() < Aead.OVERHEAD) throw GeneralSecurityException("bad box")
-                EcKeys.publicKey(ephemeralKey, EcCurve.P384)
                 Triple(ephemeralKey, ciphertext, buffer.bytes(buffer.remaining()))
             }
         }
+        ephemeralKeyOfBox(ephemeralKey, EcCurve.P384) { EcKeys.publicKey(ephemeralKey, EcCurve.P384) }
         val derived = boxKey(HybridKem.decapsulate(key, ephemeralKey, ciphertext), ephemeralKey, ciphertext, recipient)
         try {
             return Aead.open(derived, sealed, aad + ephemeralKey + ciphertext)

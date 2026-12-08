@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.math.BigInteger
+import java.security.GeneralSecurityException
 import java.security.InvalidKeyException
 import java.security.NoSuchAlgorithmException
 import java.security.interfaces.ECPrivateKey
@@ -268,6 +269,69 @@ class MissingRetiredKeyTest {
         assertTrue(vault.keys is P256Keys)
         assertEquals(1, vault.missingRetired.value)
         assertArrayEquals(before, File(root, "vault.json").readBytes())
+    }
+
+    /** A version 1 vault at [root] whose one retired entry boxes [content], sealed as a box is: authenticated. */
+    private fun withRetiredContent(root: File, content: ByteArray) {
+        val made = LegacyVaults.create(root, "pw", json, fastKdf)
+        val entry = RetiredKey(
+            EcKeys.generate(EcCurve.P256).public.encoded.toBase64(),
+            EciesBox.seal(made.keys.recipient, content, VaultManager.RETIRED_AAD_V1).toBase64(),
+        )
+        writeHeader(root, header(root).copy(retired = listOf(entry)))
+    }
+
+    /** The vault at [root], opened with [decoding] as the platform's decoding of a retired key, kept a retired pair missing; nothing changed. */
+    private suspend fun assertMissingWhen(root: File, decoding: (RetiredKey) -> Unit) {
+        val before = File(root, "vault.json").readBytes()
+        val vault = VaultManager(root, json, decodingRetiredContent = decoding)
+        assertTrue(vault.unlock(if (header(root).version == 1) "pw".toCharArray() else "pw-123456".toCharArray()))
+        assertEquals(1, vault.missingRetired.value)
+        assertArrayEquals(before, File(root, "vault.json").readBytes())
+    }
+
+    @Test
+    fun aKeyThePlatformRefusesThatBouncyCastleReadsWhole() = runBlocking {
+        // A P-256 key, in a version 1 header.
+        val p256 = tmp.newFolder()
+        LegacyVaults.create(p256, "pw", json, fastKdf, retired = 1)
+        assertMissingWhen(p256) { throw InvalidKeySpecException("the native parse returned nothing") }
+
+        // A hybrid one, its P-384 key within, in a version 2 header after a password change.
+        val hybrid = tmp.newFolder()
+        VaultManager(hybrid, json).apply {
+            create("first-pw".toCharArray(), fastKdf)
+            assertTrue(changePassword("first-pw".toCharArray(), "pw-123456".toCharArray()))
+        }
+        assertEquals(listOf(RetiredKey.HYBRID), header(hybrid).retired.map { it.kind })
+        assertMissingWhen(hybrid) { throw InvalidKeySpecException("the native parse returned nothing") }
+    }
+
+    @Test
+    fun aRuntimeFailureUnderADecodeIsNoProofOfDamage() = runBlocking {
+        // Even of bytes that are no key: what failed was the platform, as a native allocation does.
+        for (failure in listOf(
+            GeneralSecurityException("malformed hybrid private key", IllegalStateException("BN allocation failed")),
+            InvalidKeySpecException("parse", NullPointerException("address == 0")),
+        )) {
+            val root = tmp.newFolder()
+            withRetiredContent(root, Random(1).nextBytes(100))
+            assertMissingWhen(root) { throw failure }
+        }
+    }
+
+    @Test
+    fun noKeyOrAKeyOfAnotherCurveInAnAuthenticatedBoxIsProof() = runBlocking {
+        for (content in listOf(Random(1).nextBytes(100), EcKeys.generate(EcCurve.P384).private.encoded)) {
+            val root = tmp.newFolder()
+            withRetiredContent(root, content)
+            val vault = VaultManager(root, json)
+            assertTrue(vault.unlock("pw".toCharArray()))
+            // Dropped: the upgrade went through, with the vault's own P-256 pair alone retired.
+            assertEquals(0, vault.missingRetired.value)
+            assertFalse(vault.needsUpgrade.value)
+            assertEquals(1, header(root).retired.size)
+        }
     }
 
     @Test
