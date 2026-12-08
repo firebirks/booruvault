@@ -96,7 +96,7 @@ class VaultHeaderException(
  */
 class KdfMemoryException(message: String) : Exception(message)
 
-/** Told to the user once after an upgrade: what it dropped on the way. A later task keeps it until it is shown. */
+/** Told to the user once after an upgrade: what it dropped on the way. The vault holds it until the settings have sealed it, and they keep it until the user has seen it. */
 @Serializable
 data class UpgradeNotice(val biometricWasOn: Boolean)
 

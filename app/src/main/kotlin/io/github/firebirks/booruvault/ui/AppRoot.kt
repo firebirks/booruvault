@@ -211,7 +211,9 @@ private fun UpgradeDialogs() {
             )
         }
         deleted > 0 && !rekeyPending -> AlertDialog(
-            onDismissRequest = { scope.launch { container.settings.clearUpgradeDeletedFiles() } },
+            // Said once, so only the button closes this, not a tap outside or Back.
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             icon = { Icon(Icons.Outlined.Warning, null) },
             title = { Text(stringResource(R.string.upgrade_notice_title)) },
             text = { Text(pluralStringResource(R.plurals.upgrade_deleted_text, deleted, deleted)) },

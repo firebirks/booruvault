@@ -16,14 +16,14 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
     /**
      * What there is to read. A file that cannot be read, or decoded, with keys that are still the
      * vault's own is damaged: it is set aside as `.corrupt` rather than written over on the next
-     * save, [onUnreadable] is told of it, and the result is [SealedRead.Nothing], so that whoever
+     * save, [onUnreadable] is told of it, and the result is [SealedRead.Absent], so that whoever
      * starts afresh for want of it can say so. A failure after [isCurrent] has turned false, the
      * keys having been replaced or wiped by a lock or a key swap, says nothing about the file:
      * it is left where it is, [onUnreadable] is not called, and the result is [SealedRead.Stale].
      */
     fun read(keys: VaultKeys, isCurrent: () -> Boolean = { true }, onUnreadable: (Exception) -> Unit = {}): SealedRead<T> {
         val bytes = try {
-            SealedBlob.read(file, keys) ?: return SealedRead.Nothing
+            SealedBlob.read(file, keys) ?: return SealedRead.Absent
         } catch (e: Exception) {
             return failed(e, isCurrent, onUnreadable)
         }
@@ -40,7 +40,7 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
         if (!isCurrent()) return SealedRead.Stale
         file.moveOver(File(file.path + ".corrupt"))
         onUnreadable(cause)
-        return SealedRead.Nothing
+        return SealedRead.Absent
     }
 
     @Synchronized
@@ -73,7 +73,7 @@ sealed interface SealedRead<out T> {
     class Found<T>(val value: T) : SealedRead<T>
 
     /** No file, or one that was damaged and has been set aside. */
-    data object Nothing : SealedRead<kotlin.Nothing>
+    data object Absent : SealedRead<kotlin.Nothing>
 
     /** The read failed after its keys stopped being the vault's: nothing is known of the file, read it again. */
     data object Stale : SealedRead<kotlin.Nothing>

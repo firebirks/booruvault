@@ -85,15 +85,15 @@ class SealedJsonTest {
         file.writeBytes(file.readBytes().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() })
         var told = false
         val read = store.read(keys, isCurrent = { true }) { told = true }
-        assertSame(SealedRead.Nothing, read)
+        assertSame(SealedRead.Absent, read)
         assertTrue(told)
         assertFalse(file.exists())
         assertTrue(File(tmp.root, "settings.bin.corrupt").exists())
     }
 
     @Test
-    fun noFileIsNothingNotStale() {
+    fun noFileIsAbsentNotStale() {
         val store = SealedJson(File(tmp.root, "none.bin"), String.serializer(), Json)
-        assertSame(SealedRead.Nothing, store.read(keys, isCurrent = { false }))
+        assertSame(SealedRead.Absent, store.read(keys, isCurrent = { false }))
     }
 }

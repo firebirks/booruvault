@@ -56,8 +56,8 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  * gone ([VaultState.Unlocked.missingRetired]). Locking stops a run, and so does any change of the
  * vault's keys; the next unlock, or the new keys, start a run anew, so a crash or an auto-lock
  * midway costs nothing. A P-256 pair with retired ones is a password change 0.7.x left
- * unfinished, in a version 1 header that only a fingerprint has opened: nothing is done under
- * it, and the upgrade the password brings re-seals what it left.
+ * unfinished. While the header is still version 1, which a fingerprint opens without upgrading
+ * it, nothing is done under that pair, and the upgrade the password brings re-seals what it left.
  *
  * A run looks over every sealed file of the vault, pass after pass. Each file keeps a streak: how
  * many tries in a row came to the same outcome, the file unchanged; any other outcome, or a
