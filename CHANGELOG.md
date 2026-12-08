@@ -6,6 +6,13 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ## [Unreleased]
 
+### Security
+- The vault no longer seals its files to a P-256 key. In the first days of December 2026 advisories put P-256 under suspicion, and a key recovered from the public key in `vault.json` would read the whole vault without the password. Files are now sealed to a hybrid of P-384 and ML-KEM-1024, a file staying secret unless both are broken, with a new file header (version 3).
+- A vault made by an earlier version is upgraded by itself the first time its password is entered, at unlock or in the prompt shown after a fingerprint unlock, which offers "Not now". The same password is used, the old keys are kept until every file has been re-sealed in the background, and files stay readable meanwhile. Biometric unlock is turned off by the upgrade, and its notice offers to turn it on again.
+- A file is deleted only if it was proven damaged: unreadable in the old format, under every old key, five times in a row, and only during the upgrade; the number is shown once. A file that cannot be read for another reason is never deleted: it holds the upgrade back, Settings shows how many, and it is tried again at the next unlock. A password change no longer drops the old keys after unreadable files for the same reason.
+- Make a new backup once the re-sealing has finished, and delete the old ones: backups made before the upgrade keep P-256. They still restore, and are upgraded at their first unlock. A backup that the key switch interrupts fails and says so.
+- Deleting is logical on flash storage: blocks that held a P-256 file or the old `vault.json` may survive until reused, with the device's own file-based encryption the only layer under the app's. The ML-KEM key also lives in BouncyCastle objects on the Java heap that the app cannot overwrite.
+
 ## [0.7.0] - 2026-11-27
 
 ### Security
