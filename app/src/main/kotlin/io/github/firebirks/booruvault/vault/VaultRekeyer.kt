@@ -94,9 +94,11 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  *    last judged, and the vault ([VaultManager.addUpgradeDeleted]) and [onDamagedDeleted] are
  *    told how many went. A damaged meta file is not simply deleted: the [store] writes it anew
  *    from the item its list holds, or from its media if that reads, and deletes it only when its
- *    item is known nowhere and its media does not read ([VaultStore.repairMeta]); without a
- *    store it is left as it is. Only files gone are counted. One that changed is judged anew,
- *    and the run goes on.
+ *    item is known nowhere and its media is gone or fails the format's own checks
+ *    ([VaultStore.repairMeta]); without a store it is left as it is. Only files gone are counted,
+ *    whatever stops the step. One that changed, a meta file whose new copy could not be written
+ *    (no room, for one), or whose media failed to read in a way that may pass, is judged anew,
+ *    and the run goes on: neither the pairs nor the format marker go past it.
  * 2. The retired pairs are dropped from the header.
  * 3. The format pass, below, which the vault's state without them begins.
  * A crash between two steps resumes on its own: before step 2 the header still lists the retired
@@ -351,15 +353,20 @@ class VaultRekeyer internal constructor(
             val changed = withContext(NonCancellable) {
                 var deleted = 0
                 var changed = false
-                for ((file, streak) in damaged) {
-                    when (dispose(file, streak.snapshot, keys)) {
-                        Disposal.DELETED -> deleted++
-                        Disposal.REPLACED, Disposal.LEFT -> Unit
-                        Disposal.CHANGED -> changed = true
+                try {
+                    for ((file, streak) in damaged) {
+                        when (dispose(file, streak.snapshot, keys)) {
+                            Disposal.DELETED -> deleted++
+                            Disposal.REPLACED, Disposal.LEFT -> Unit
+                            // The end waits: the file is judged anew, and the run goes on.
+                            Disposal.CHANGED -> changed = true
+                        }
+                        streaks.remove(file)
                     }
-                    streaks.remove(file)
+                } finally {
+                    // Whatever stopped the loop, the files already gone are counted.
+                    reportDeleted(deleted)
                 }
-                reportDeleted(deleted)
                 changed
             }
             if (changed) return false
@@ -392,22 +399,33 @@ class VaultRekeyer internal constructor(
         /** A meta file left as it is, for want of a store to put it back. */
         LEFT,
 
-        /** Changed since it was judged, or the vault's keys changed meanwhile: judged anew. */
+        /**
+         * Left as it is, to be judged anew: changed since it was judged, the vault's keys changed
+         * meanwhile, or a meta file the store could not write anew or tell the fate of for now.
+         */
         CHANGED,
     }
 
     /**
      * Deletes [file], given up as [snapshot] found it, if it is unchanged since. A meta file goes
      * through the [store] instead, which writes it anew while the vault still knows its item.
+     * Throws nothing but a [CancellationException]: whatever else goes wrong leaves the file as it is.
      */
-    private suspend fun dispose(file: File, snapshot: FileSnapshot, keys: VaultKeys): Disposal {
-        if (file.parentFile?.name != "meta") return if (deleteIfUnchanged(file, snapshot)) Disposal.DELETED else Disposal.CHANGED
-        val store = store ?: return Disposal.LEFT
-        return when (store.repairMeta(file, snapshot, keys)) {
-            MetaRepair.REBUILT -> Disposal.REPLACED
-            MetaRepair.DELETED -> Disposal.DELETED
-            MetaRepair.CHANGED -> Disposal.CHANGED
+    private suspend fun dispose(file: File, snapshot: FileSnapshot, keys: VaultKeys): Disposal = try {
+        if (file.parentFile?.name != "meta") {
+            if (deleteIfUnchanged(file, snapshot)) Disposal.DELETED else Disposal.CHANGED
+        } else {
+            when (store?.repairMeta(file, snapshot, keys)) {
+                null -> Disposal.LEFT
+                MetaRepair.REBUILT -> Disposal.REPLACED
+                MetaRepair.DELETED -> Disposal.DELETED
+                MetaRepair.CHANGED, MetaRepair.NOT_WRITTEN -> Disposal.CHANGED
+            }
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Disposal.CHANGED
     }
 
     /** Whether [file] is sealed for a P-256 pair, as its header shows; null when that could not be read now. */
@@ -454,22 +472,26 @@ class VaultRekeyer internal constructor(
             val left = withContext(NonCancellable) {
                 var deleted = 0
                 var left = older.unknown
-                for ((file, snapshot) in older.files) {
-                    when (sealedForP256(file)) {
-                        // Sealed to a P-256 pair the vault no longer has.
-                        true -> when (dispose(file, snapshot, keys)) {
-                            Disposal.DELETED -> deleted++
-                            Disposal.REPLACED -> Unit
-                            Disposal.LEFT, Disposal.CHANGED -> left++
+                try {
+                    for ((file, snapshot) in older.files) {
+                        when (sealedForP256(file)) {
+                            // Sealed to a P-256 pair the vault no longer has.
+                            true -> when (dispose(file, snapshot, keys)) {
+                                Disposal.DELETED -> deleted++
+                                Disposal.REPLACED -> Unit
+                                Disposal.LEFT, Disposal.CHANGED -> left++
+                            }
+                            // In the shape of version 3 whatever its version byte says, or a header the
+                            // format does not read: no older version's file, and not the pass's to delete.
+                            false -> Unit
+                            // Its header could not be read now: nothing is known of it.
+                            null -> left++
                         }
-                        // In the shape of version 3 whatever its version byte says, or a header the
-                        // format does not read: no older version's file, and not the pass's to delete.
-                        false -> Unit
-                        // Its header could not be read now: nothing is known of it.
-                        null -> left++
                     }
+                } finally {
+                    // Whatever stopped the loop, the files already gone are counted.
+                    reportDeleted(deleted)
                 }
-                reportDeleted(deleted)
                 left
             }
             if (left == 0) markFormatCurrent(marker)

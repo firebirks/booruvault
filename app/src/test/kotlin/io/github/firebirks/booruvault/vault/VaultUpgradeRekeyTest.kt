@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -311,6 +312,72 @@ class VaultUpgradeRekeyTest {
         withTimeout(10_000) { store.awaitLoaded() }
         assertEquals(listOf(v.ids[0]), store.items.value.map { it.id })
         assertFalse(File(v.root, "thumbs/$gone").exists())
+    }
+
+    @Test
+    fun aMetaThatCannotBeWrittenAnewEndsNothingAndIsTriedAgain() = runBlocking {
+        val v = Legacy(indexed = true, withStore = true)
+        val meta = File(v.root, "meta/${v.ids[1]}")
+        val thumb = File(v.root, "thumbs/${v.ids[0]}")
+        damage(meta)
+        damage(thumb)
+        val bytes = meta.readBytes()
+        // Something in the way of the meta file's new copy, as a full storage would be.
+        val blocker = File(v.root, "meta/${v.ids[1]}.tmp").apply { mkdirs() }
+        File(blocker, "in the way").writeText("")
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        withTimeout(30_000) { while (deleted.get() < 1) delay(20) }
+        delay(500)
+        // The damaged thumbnail went and is counted; the meta file stays as it was, and so do the pairs.
+        assertFalse(thumb.exists())
+        assertEquals(1, deleted.get())
+        assertArrayEquals(bytes, meta.readBytes())
+        assertEquals(RetiredKey.P256, header(v.root).retired.single().kind)
+        assertFalse(File(v.root, "format-3").exists())
+        assertNull("nothing escaped the run", uncaught.get())
+
+        // Room again: the run, still going, writes it anew and ends.
+        assertTrue(blocker.deleteRecursively())
+        awaitDone(v.root, v.vault)
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(meta))
+        assertEquals(1, deleted.get())
+        v.assertAllResealed(except = setOf(meta, thumb))
+    }
+
+    @Test
+    fun aMediaFileThatCannotBeReadForNowKeepsItsDamagedMeta() = runBlocking {
+        val judged = AtomicInteger()
+        lateinit var meta: File
+        val v = Legacy(withStore = true, openSealed = { f, k ->
+            if (f == meta) judged.incrementAndGet()
+            SealedFile(f, k)
+        })
+        val id = v.ids[1]
+        meta = File(v.root, "meta/$id")
+        damage(meta)
+        val bytes = meta.readBytes()
+        // Where the media was, something that fails to open with a read error, which may pass.
+        val media = File(v.root, "media/$id")
+        val mediaBytes = media.readBytes()
+        assertTrue(media.delete())
+        assertTrue(media.mkdir())
+        File(media, "in the way").writeText("")
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        // Given up after five tries, judged at the end, and tried again after it.
+        withTimeoutOrNull(30_000) { while (judged.get() < 7) delay(50) }
+        assertArrayEquals("a media file that may still read keeps its item's meta file", bytes, meta.readBytes())
+        assertEquals(0, deleted.get())
+        assertEquals(RetiredKey.P256, header(v.root).retired.single().kind)
+
+        // It reads again: the meta file is written anew from it.
+        assertTrue(media.deleteRecursively())
+        media.writeBytes(mediaBytes)
+        awaitDone(v.root, v.vault)
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(meta))
+        assertEquals(id, json.decodeFromString(VaultItem.serializer(), reads(meta, v.vault.keys!!).decodeToString()).id)
+        assertEquals(0, deleted.get())
     }
 
     @Test

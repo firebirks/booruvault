@@ -10,6 +10,8 @@ import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.SyncedFileOutputStream
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
+import io.github.firebirks.booruvault.vault.crypto.isSealedFormatFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +47,14 @@ internal enum class MetaRepair {
     /** Gone, with its item: nothing else in the vault knew it. */
     DELETED,
 
-    /** Left as it is: changed since it was judged, or the vault's keys changed meanwhile. */
+    /**
+     * Left as it is: changed since it was judged, the vault's keys changed meanwhile, or its
+     * media failed to read in a way that may pass.
+     */
     CHANGED,
+
+    /** Left as it is: its new copy could not be written, on a full storage for one. */
+    NOT_WRITTEN,
 }
 class VaultLockedException : ProblemException(Problem.Code.VAULT_LOCKED)
 
@@ -372,9 +380,11 @@ class VaultStore(
      * [snapshot] found it. Its item is not lost with it while the vault still knows it: the meta
      * file is written anew, sealed to the current key, from the item the list holds, which the
      * index brought; without one, from its media, if that reads with [keys]. Only an item known
-     * nowhere, whose media does not read either, goes with its meta file, which is then deleted.
-     * Each under the meta file's lock, and only while it is as [snapshot] found it. A meta file
-     * changed meanwhile, or keys the vault no longer holds, leave it as it is: [MetaRepair.CHANGED].
+     * nowhere, whose media is gone or fails the format's own checks, goes with its meta file,
+     * which is then deleted. Each under the meta file's lock, and only while it is as [snapshot]
+     * found it. A meta file changed meanwhile, keys the vault no longer holds, or media that failed
+     * to read in a way that may pass, leave it as it is: [MetaRepair.CHANGED]; a new copy that
+     * could not be written leaves it too: [MetaRepair.NOT_WRITTEN]. Nothing is thrown.
      */
     internal suspend fun repairMeta(file: File, snapshot: FileSnapshot, keys: VaultKeys): MetaRepair {
         val id = file.name
@@ -382,54 +392,81 @@ class VaultStore(
         awaitLoaded()
         if (manager.keys !== keys) return MetaRepair.CHANGED
         val listed = item(id)
-        val item = listed ?: itemFromMedia(id, keys) ?: run {
-            // The media did not read: with keys taken meanwhile, that says nothing of it.
-            if (manager.keys !== keys) return MetaRepair.CHANGED
-            return if (deleteIfUnchanged(file, snapshot)) MetaRepair.DELETED else MetaRepair.CHANGED
+        val item = listed ?: when (val read = readMedia(id, keys)) {
+            is MediaRead.Item -> read.item
+            MediaRead.Unknown -> return MetaRepair.CHANGED
+            MediaRead.Unreadable -> {
+                // With keys taken meanwhile, a failure says nothing of the file.
+                if (manager.keys !== keys) return MetaRepair.CHANGED
+                return if (deleteIfUnchanged(file, snapshot)) MetaRepair.DELETED else MetaRepair.CHANGED
+            }
         }
-        val written = withContext(Dispatchers.IO) {
-            manager.sealing { recipient ->
-                val tmp = File(metaDir, "$id.tmp")
-                val bytes = json.encodeToString(VaultItem.serializer(), item).toByteArray()
-                try {
-                    SealedOutputStream(SyncedFileOutputStream(tmp).buffered(), recipient, quantum = SealedFormat.SMALL_QUANTUM).use { it.write(bytes) }
-                } finally {
-                    bytes.fill(0)
-                }
-                val moved = synchronized(FileLocks.of(file)) { snapshot.matches(file) && tmp.moveOver(file) }
-                if (!moved) tmp.delete()
-                moved
-            } == true
+        val outcome = withContext(Dispatchers.IO) {
+            val tmp = File(metaDir, "$id.tmp")
+            try {
+                manager.sealing { recipient ->
+                    val bytes = json.encodeToString(VaultItem.serializer(), item).toByteArray()
+                    try {
+                        SealedOutputStream(SyncedFileOutputStream(tmp).buffered(), recipient, quantum = SealedFormat.SMALL_QUANTUM).use { it.write(bytes) }
+                    } finally {
+                        bytes.fill(0)
+                    }
+                    val moved = synchronized(FileLocks.of(file)) { snapshot.matches(file) && tmp.moveOver(file) }
+                    if (!moved) tmp.delete()
+                    if (moved) MetaRepair.REBUILT else MetaRepair.CHANGED
+                } ?: MetaRepair.CHANGED
+            } catch (e: CancellationException) {
+                tmp.delete()
+                throw e
+            } catch (e: Exception) {
+                // No room for the copy, for one: the damaged file stays where it is, for the next try.
+                tmp.delete()
+                MetaRepair.NOT_WRITTEN
+            }
         }
-        if (!written) return MetaRepair.CHANGED
         // An item the list did not hold is listed from its new meta file, as one committed is.
-        if (listed == null) reconcileRequests.trySend(Unit)
-        return MetaRepair.REBUILT
+        if (outcome == MetaRepair.REBUILT && listed == null) reconcileRequests.trySend(Unit)
+        return outcome
+    }
+
+    /** What an item's media tells of it, for [repairMeta]. */
+    private sealed interface MediaRead {
+        /** The least of the item: see [readMedia]. */
+        class Item(val item: VaultItem) : MediaRead
+
+        /** Gone, or failing the format's own checks: no later read will mend it. */
+        data object Unreadable : MediaRead
+
+        /** A read that failed in a way that may pass: nothing is known of the media. */
+        data object Unknown : MediaRead
     }
 
     /**
      * The least of an item that [id]'s media tells, when it reads with [keys]: its size, its kind
-     * from its first bytes, its time, and whether a thumbnail is there. Null when it does not.
+     * from its first bytes, its time, and whether a thumbnail is there.
      */
-    private fun itemFromMedia(id: String, keys: VaultKeys): VaultItem? {
+    private fun readMedia(id: String, keys: VaultKeys): MediaRead {
         val media = File(mediaDir, id)
+        if (!media.exists()) return MediaRead.Unreadable
         return try {
             SealedFile(media, keys).use { sealed ->
                 val head = ByteArray(minOf(sealed.size, 16L).toInt())
-                if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return null
+                if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return MediaRead.Unreadable
                 val (mime, extension) = sniff(head)
                 head.fill(0)
-                VaultItem(
-                    id = id,
-                    addedAt = media.lastModified(),
-                    fileName = "$id.$extension",
-                    mimeType = mime,
-                    size = sealed.size,
-                    hasThumbnail = File(thumbDir, id).isFile,
+                MediaRead.Item(
+                    VaultItem(
+                        id = id,
+                        addedAt = media.lastModified(),
+                        fileName = "$id.$extension",
+                        mimeType = mime,
+                        size = sealed.size,
+                        hasThumbnail = File(thumbDir, id).isFile,
+                    ),
                 )
             }
         } catch (e: Exception) {
-            null
+            if (e.isSealedFormatFailure()) MediaRead.Unreadable else MediaRead.Unknown
         }
     }
 
