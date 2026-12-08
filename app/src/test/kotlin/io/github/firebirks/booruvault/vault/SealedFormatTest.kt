@@ -11,6 +11,7 @@ import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
+import io.github.firebirks.booruvault.vault.crypto.SealedFormatException
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import io.github.firebirks.booruvault.vault.crypto.isSealedFormatFailure
@@ -44,12 +45,13 @@ class SealedFormatTest {
     private val keys = newHybridKeys()
     private val p256Keys = newP256Keys()
 
+    /** Version 3 is written in chunks of its one size; the older versions here in small ones, which exercise their boundaries. */
     private fun seal(
         data: ByteArray,
-        chunk: Int = 1024,
         quantum: Int = SealedFormat.MEDIA_QUANTUM,
         to: VaultKeys = keys,
         version: Byte = SealedFormat.versionFor(to.recipient),
+        chunk: Int = if (version == SealedFormat.VERSION) SealedFormat.DEFAULT_CHUNK else 1024,
     ): File {
         val file = tmp.newFile()
         SealedOutputStream(file.outputStream(), to.recipient, chunk, quantum, version).use { out ->
@@ -67,10 +69,19 @@ class SealedFormatTest {
 
     @Test
     fun roundTripsAcrossSizes() {
-        for (size in listOf(0, 1, 1023, 1024, 1025, 2048, 5000, 100_000)) {
+        val chunk = SealedFormat.DEFAULT_CHUNK
+        for (size in listOf(0, 1, 1023, 1024, 1025, 5000, chunk - 1, chunk, chunk + 1, 2 * chunk, 150_000)) {
             val data = Random(size).nextBytes(size)
             val file = seal(data)
             SealedFile(file, keys).use {
+                assertEquals(size.toLong(), it.size)
+                assertArrayEquals("size $size", data, it.readAll())
+            }
+        }
+        // In chunks of 1 KiB, as a version 2 file may be.
+        for (size in listOf(0, 1, 1023, 1024, 1025, 2048, 5000, 100_000)) {
+            val data = Random(size).nextBytes(size)
+            SealedFile(seal(data, to = p256Keys), p256Keys).use {
                 assertEquals(size.toLong(), it.size)
                 assertArrayEquals("size $size", data, it.readAll())
             }
@@ -132,14 +143,16 @@ class SealedFormatTest {
 
     @Test
     fun truncationAtChunkBoundaryIsDetected() {
-        val data = Random(6).nextBytes(4096)
-        val file = seal(data)
-        // Drop the final chunk: the one before it was not sealed as last, so it must not verify.
-        val bytes = file.readBytes()
-        val body = bytes.size - headerLength(bytes)
-        val lastChunk = (body % (1024 + 16)).let { if (it == 0) 1024 + 16 else it }
-        file.writeBytes(bytes.copyOf(bytes.size - lastChunk))
-        expectFailure { SealedFile(file, keys).use { it.readAll() } }
+        for ((to, size) in listOf(keys to 150_000, p256Keys to 4096)) {
+            val file = seal(Random(6).nextBytes(size), to = to)
+            // Drop the final chunk: the one before it was not sealed as last, so it must not verify.
+            val bytes = file.readBytes()
+            val chunk = java.nio.ByteBuffer.wrap(bytes, 5, 4).int + 16
+            val body = bytes.size - headerLength(bytes)
+            val lastChunk = (body % chunk).let { if (it == 0) chunk else it }
+            file.writeBytes(bytes.copyOf(bytes.size - lastChunk))
+            expectFailure { SealedFile(file, to).use { it.readAll() } }
+        }
     }
 
     /** Magic, version, chunk size, salt, key length, the key the length names, and in version 3 the ML-KEM ciphertext with its length. */
@@ -295,7 +308,7 @@ class SealedFormatTest {
         for (quantum in listOf(SealedFormat.MEDIA_QUANTUM, SealedFormat.SMALL_QUANTUM)) {
             for (size in listOf(0, 1, 70_000)) {
                 val data = Random(size).nextBytes(size)
-                val file = seal(data, chunk = SealedFormat.DEFAULT_CHUNK, quantum = quantum)
+                val file = seal(data, quantum = quantum)
                 assertEquals("quantum $quantum size $size", 0L, file.length() % quantum)
                 SealedFile(file, keys).use { assertArrayEquals("quantum $quantum size $size", data, it.readAll()) }
             }
@@ -429,6 +442,61 @@ class SealedFormatTest {
         assertFalse(IOException("the storage failed the read").isSealedFormatFailure())
         assertFalse(NoSuchAlgorithmException("a provider short of it").isSealedFormatFailure())
         assertFalse(GeneralSecurityException("any other").isSealedFormatFailure())
+    }
+
+    @Test
+    fun aVersion3HeaderClaimingAnotherChunkSizeIsRefused() {
+        for (claimed in listOf(4096, 16 shl 20)) {
+            val file = seal(Random(12).nextBytes(500))
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(5)
+                raf.writeInt(claimed)
+            }
+            // Refused by the format's own check, before any buffer of that size is taken.
+            assertThrows("claimed $claimed", SealedFormatException::class.java) { SealedFile(file, keys).close() }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SealedOutputStream(java.io.ByteArrayOutputStream(), keys.recipient, chunkSize = 4096)
+        }
+    }
+
+    @Test
+    fun theFileIsClosedWhateverStopsItsOpening() {
+        val file = seal(Random(13).nextBytes(500))
+        var closed = false
+        val starved = object : RandomAccessFile(file, "r") {
+            override fun length(): Long = throw OutOfMemoryError("as a large chunk would")
+
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+        assertThrows(OutOfMemoryError::class.java) { SealedFile(file, keys) { starved }.close() }
+        assertTrue(closed)
+    }
+
+    @Test
+    fun onlyAVersion1Or2HeaderWithAP256KeyIsTakenForP256() {
+        assertTrue(SealedFormat.isP256Sealed(seal(ByteArray(10), to = p256Keys)))
+        assertTrue(SealedFormat.isP256Sealed(seal(ByteArray(10), to = p256Keys, version = 1)))
+        val v3 = seal(ByteArray(10))
+        assertFalse(SealedFormat.isP256Sealed(v3))
+        // Its version byte flipped to 2 or 1: the shape, and the key, are still version 3's.
+        for (flipped in listOf(SealedFormat.P256_VERSION, SealedFormat.OLDEST_VERSION)) {
+            val bytes = v3.readBytes().also { it[SealedFormat.MAGIC.size] = flipped }
+            assertFalse(SealedFormat.isP256Sealed(tmp.newFile().apply { writeBytes(bytes) }))
+        }
+        assertFalse(SealedFormat.isP256Sealed(tmp.newFile().apply { writeText("not sealed") }))
+        assertFalse(SealedFormat.isP256Sealed(tmp.newFile()))
+    }
+
+    @Test
+    fun aFileThatCannotBeReadHasNoVersionToTell() {
+        assertEquals(null, SealedFormat.readVersion(tmp.newFile().apply { writeText("BVS") }))
+        assertEquals(null, SealedFormat.readVersion(tmp.newFile().apply { writeText("not sealed") }))
+        assertThrows(IOException::class.java) { SealedFormat.readVersion(File(tmp.root, "gone")) }
+        assertEquals(null, SealedFormat.versionOf(File(tmp.root, "gone")))
     }
 }
 

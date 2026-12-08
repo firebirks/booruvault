@@ -125,8 +125,8 @@ internal fun Throwable.isSealedFormatFailure(): Boolean =
  *        | (version 3 only) kemCiphertextLength(2) | kemCiphertext
  * chunk 0 .. chunk n-1, each AES-GCM(plaintext[≤ chunkSize]) || tag(16)
  * ```
- * In version 3 the ephemeral key is a P-384 key of exactly 120 bytes and the ciphertext is
- * ML-KEM-1024's, exactly 1568; a reader refuses any other length.
+ * In version 3 the ephemeral key is a P-384 key of exactly 120 bytes, the ciphertext is
+ * ML-KEM-1024's, exactly 1568, and the chunk size is [DEFAULT_CHUNK]; a reader refuses any other.
  * The nonce of chunk i is prefix(7) || i(4) || last(1), so chunks cannot be reordered and a
  * file truncated on a chunk boundary fails authentication instead of reading short. The whole
  * header is the associated data of every chunk. Every chunk except the last is full, which
@@ -220,6 +220,9 @@ object SealedFormat {
         if (version !in OLDEST_VERSION..VERSION) throw SealedFormatException("unsupported sealed version $version")
         val chunkSize = buffer.getInt()
         if (chunkSize !in 1024..(16 shl 20)) throw SealedFormatException("bad chunk size")
+        // Only this app writes version 3, always in chunks of one size: a file asking for others
+        // would have every reader hold buffers of its choosing before anything is authenticated.
+        if (version == VERSION && chunkSize != DEFAULT_CHUNK) throw SealedFormatException("bad chunk size")
         val salt = ByteArray(SALT).also { buffer.get(it) }
         val keyLength = buffer.getShort().toInt() and 0xffff
         if (version == VERSION) return readHybridHeader(input, fixed, chunkSize, salt, keyLength)
@@ -257,15 +260,54 @@ object SealedFormat {
 
     /**
      * The version a sealed [file] was written with, read from its first bytes alone, or null for
-     * a file that is not one. Cheap enough to ask of every file of the vault at each unlock.
+     * a file that is not one: shorter than the magic and the version, or with another magic.
+     * Throws [IOException] when the read fails, which says nothing of the file. Cheap enough to
+     * ask of every file of the vault at each unlock.
      */
-    fun versionOf(file: File): Byte? = runCatching {
-        RandomAccessFile(file, "r").use { raf ->
-            val head = ByteArray(MAGIC.size + 1)
-            raf.readFully(head)
-            if (head.copyOf(MAGIC.size).contentEquals(MAGIC)) head[MAGIC.size] else null
+    fun readVersion(file: File): Byte? = RandomAccessFile(file, "r").use { raf ->
+        val head = ByteArray(MAGIC.size + 1)
+        var n = 0
+        while (n < head.size) {
+            val read = raf.read(head, n, head.size - n)
+            if (read < 0) return null
+            n += read
         }
-    }.getOrNull()
+        if (head.copyOf(MAGIC.size).contentEquals(MAGIC)) head[MAGIC.size] else null
+    }
+
+    /** [readVersion], with null for a read that fails as well. */
+    fun versionOf(file: File): Byte? = try {
+        readVersion(file)
+    } catch (_: IOException) {
+        null
+    }
+
+    /**
+     * Whether [file] is sealed for a P-256 pair: its header reads as a version 1 or 2 one whose
+     * ephemeral key is a P-256 key. False for anything else: a version 3 header, or one in the
+     * shape of version 3 whatever its version byte says, its key a P-384 one; a header that does
+     * not read as the format's, a file cut short within it among them; or no sealed file at all.
+     * Throws [IOException] when the read fails, which says nothing of the file, and passes on a
+     * provider short of an algorithm.
+     */
+    internal fun isP256Sealed(file: File): Boolean {
+        val header = try {
+            RandomAccessFile(file, "r").use { readHeader(it) }
+        } catch (_: SealedFormatException) {
+            return false
+        } catch (_: EOFException) {
+            return false
+        }
+        if (header.version !in OLDEST_VERSION..P256_VERSION) return false
+        return try {
+            EcKeys.legacyP256PublicKey(header.ephemeralKey)
+            true
+        } catch (_: InvalidKeyException) {
+            false
+        } catch (_: InvalidKeySpecException) {
+            false
+        }
+    }
 
     /**
      * How many padding bytes bring a file of [headerLength] header bytes and [plain] payload
@@ -343,10 +385,16 @@ class SealedOutputStream(
 
     init {
         require((version == SealedFormat.VERSION) == (recipient is HybridRecipient)) { "version $version cannot be written for this recipient" }
+        require(version != SealedFormat.VERSION || chunkSize == SealedFormat.DEFAULT_CHUNK) { "version $version is written in chunks of ${SealedFormat.DEFAULT_CHUNK}" }
         when (recipient) {
             is HybridRecipient -> {
                 val encapsulated = HybridKem.encapsulate(recipient.key)
-                header = SealedFormat.newHeader(chunkSize, encapsulated.ephemeralKey, encapsulated.kemCiphertext, version)
+                header = try {
+                    SealedFormat.newHeader(chunkSize, encapsulated.ephemeralKey, encapsulated.kemCiphertext, version)
+                } catch (e: Throwable) {
+                    encapsulated.ikm.fill(0)
+                    throw e
+                }
                 streamKey = SealedFormat.streamKey(encapsulated.ikm, header, recipient)
             }
             is P256Recipient -> {
@@ -471,12 +519,13 @@ class SealedFile internal constructor(file: File, keys: VaultKeys, open: (File) 
             val lastLength = body - (chunkCount - 1) * cipherChunk
             if (lastLength < SealedFormat.TAG) throw SealedFormatException("truncated sealed file")
             val sealedLength = body - chunkCount * SealedFormat.TAG
-            ciphertext = ByteArray(cipherChunk)
-            plain = ByteArray(header.chunkSize)
             // Only the pairs of the file's kind, among the current and retired ones, can open it.
             val all = listOf(keys) + keys.retired
             val candidates = if (version == SealedFormat.VERSION) all.filterIsInstance<HybridKeys>() else all.filterIsInstance<P256Keys>()
             if (candidates.isEmpty()) throw SealedFormatException("sealed to a key the vault no longer has")
+            // Taken once a pair may open the file: an older version's chunks are as large as it says.
+            ciphertext = ByteArray(cipherChunk)
+            plain = ByteArray(header.chunkSize)
             sealedTo = if (candidates.size == 1) {
                 streamKey = streamKeyFor(candidates[0])
                 candidates[0].recipient
@@ -495,7 +544,8 @@ class SealedFile internal constructor(file: File, keys: VaultKeys, open: (File) 
                 }?.recipient ?: throw SealedFormatException("sealed to a key the vault no longer has")
             }
             size = if (header.padded) sealedLength - paddingLength(sealedLength) else sealedLength
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Out of memory too: the file must not stay open behind it.
             raf.close()
             throw e
         }
