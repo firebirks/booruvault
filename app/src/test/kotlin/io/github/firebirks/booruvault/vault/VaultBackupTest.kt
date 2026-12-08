@@ -428,6 +428,10 @@ class VaultBackupTest {
         assertTrue(old.vault.upgradeResealing.value)
         val backup = old.backedUp()
         assertEquals(listOf(RetiredKey.P256), json.decodeFromString(VaultHeader.serializer(), entries(backup)[1].second.decodeToString()).retired.map { it.kind })
+        // The files in it are still the ones sealed to the P-256 pair: version 2, not yet re-sealed.
+        val sealed = entries(backup).filter { (name, _) -> name.startsWith("media/") || name.startsWith("meta/") }
+        assertEquals(4, sealed.size)
+        sealed.forEach { (name, data) -> assertEquals(name, SealedFormat.P256_VERSION, data[SealedFormat.MAGIC.size]) }
 
         val new = Phone()
         new.backup.restore(backup.inputStream())

@@ -45,7 +45,7 @@ class VaultTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fastKdf get() = Kdf.newParams(memoryKiB = 1024, iterations = 1)
 
@@ -124,6 +124,36 @@ class VaultTest {
         assertEquals(2, retired.size)
         assertTrue(retired.all { it is P256Keys })
         assertEquals(made.keys.retired.map { it.recipient.encoded.toList() }, retired.map { it.recipient.encoded.toList() })
+    }
+
+    @Test
+    fun aRetiredEntryOfAVersion1HeaderIsP256WhateverItsKindSays() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 1, biometric = true)
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(retired = header.retired.map { it.copy(kind = RetiredKey.HYBRID) })))
+        assertTrue(json.decodeFromString(VaultHeader.serializer(), headerFile.readText()).retired.all { it.kind == RetiredKey.HYBRID })
+
+        val vault = VaultManager(root, json)
+        assertTrue(vault.state.value is VaultState.Locked)
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
+        val retired = vault.keys!!.retired.single()
+        assertTrue(retired is P256Keys)
+        assertArrayEquals(made.keys.retired.single().recipient.encoded, retired.recipient.encoded)
+    }
+
+    @Test
+    fun aVersion2HeaderRelabelledVersion1IsDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        VaultManager(root, json).create("pw".toCharArray(), fastKdf)
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        // A hybrid key is no P-256 key, whatever the version says.
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(version = 1)))
+        val relabelled = VaultManager(root, json)
+        assertEquals(VaultState.Damaged, relabelled.state.value)
+        assertFalse(relabelled.unlock("pw".toCharArray()))
     }
 
     @Test

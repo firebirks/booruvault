@@ -71,6 +71,15 @@ class HybridTest {
     }
 
     @Test
+    fun aBoxOpenedWithTheRightKeyButAnotherRecipientFails() {
+        val aad = "aad".toByteArray()
+        val box = HybridBox.seal(a.publicKey, "secret".toByteArray(), aad)
+        // The key is a's, the recipient the box is bound to is not.
+        assertThrows(GeneralSecurityException::class.java) { HybridBox.open(a.privateKey, b.publicKey, box, aad) }
+        assertArrayEquals("secret".toByteArray(), HybridBox.open(a.privateKey, a.publicKey, box, aad))
+    }
+
+    @Test
     fun aBoxNeedsBothHalves() {
         val mixed = HybridPublicKey.of(a.publicKey.ec, b.publicKey.kem)
         val box = HybridBox.seal(mixed, "secret".toByteArray(), none)

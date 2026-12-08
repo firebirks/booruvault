@@ -7,7 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.asn1.x9.X962Parameters
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
+import org.bouncycastle.crypto.ec.CustomNamedCurves
 import org.junit.Test
+import java.math.BigInteger
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
@@ -64,6 +70,54 @@ class EcKeysTest {
     fun aPointOffTheCurveIsRefused() {
         assertThrows(GeneralSecurityException::class.java) { EcKeys.publicKey(flipLast(p384), EcCurve.P384) }
         assertThrows(GeneralSecurityException::class.java) { EcKeys.legacyP256PublicKey(flipLast(p256)) }
+    }
+
+    @Test
+    fun aKeyThatSpellsOutItsCurveParametersIsRefused() {
+        for (curve in EcCurve.values()) {
+            val domain = CustomNamedCurves.getByName(curve.jcaName)
+            val point = (EcKeys.generate(curve).public as ECPublicKey).let { domain.curve.createPoint(it.w.affineX, it.w.affineY) }
+            // The same key, with the curve written out in full instead of named.
+            val explicit = SubjectPublicKeyInfo(
+                AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, X962Parameters(domain)),
+                point.getEncoded(false),
+            ).encoded
+            assertThrows(GeneralSecurityException::class.java) { EcKeys.publicKey(explicit, curve) }
+        }
+    }
+
+    /** The SPKI of the point whose coordinates are [x] and [y], each written in the curve's field width, in [template]'s frame. */
+    private fun spkiOf(template: ByteArray, curve: EcCurve, x: BigInteger, y: BigInteger): ByteArray {
+        val width = if (curve == EcCurve.P256) 32 else 48
+        val frame = curve.spkiBytes - 2 * width
+        fun fixed(v: BigInteger): ByteArray {
+            val raw = v.toByteArray().let { if (it.size > 1 && it[0] == 0.toByte()) it.copyOfRange(1, it.size) else it }
+            assertTrue("fits the field width", raw.size <= width)
+            return ByteArray(width - raw.size) + raw
+        }
+        return template.copyOfRange(0, frame) + fixed(x) + fixed(y)
+    }
+
+    @Test
+    fun aCoordinateNotBelowTheFieldPrimeIsRefused() {
+        for ((curve, template) in listOf(EcCurve.P256 to p256, EcCurve.P384 to p384)) {
+            val p = (curve.params.curve.field as ECFieldFp).p
+            val a = curve.params.curve.a
+            val b = curve.params.curve.b
+            // The smallest x with a point on the curve; p is 3 mod 4 on both, so a square root is one power away.
+            var x = BigInteger.ONE
+            var y: BigInteger
+            while (true) {
+                val rhs = x.pow(3).add(a.multiply(x)).add(b).mod(p)
+                y = rhs.modPow(p.add(BigInteger.ONE).shiftRight(2), p)
+                if (y.multiply(y).mod(p) == rhs) break
+                x = x.add(BigInteger.ONE)
+            }
+            // The point itself is a good key; x + p, the same residue, is not a coordinate of the field.
+            assertEquals(curve.spkiBytes, spkiOf(template, curve, x, y).size)
+            EcKeys.publicKey(spkiOf(template, curve, x, y), curve)
+            assertThrows(GeneralSecurityException::class.java) { EcKeys.publicKey(spkiOf(template, curve, x.add(p), y), curve) }
+        }
     }
 
     @Test

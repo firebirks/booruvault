@@ -155,10 +155,10 @@ class SealedFormatTest {
         }
     }
 
-    /** Magic, version, chunk size, salt, key length, the key the length names, and in version 3 the ML-KEM ciphertext with its length. */
+    /** Magic (4), version (1), chunk size (4), salt (16), key length (at 25..26), the key the length names, and in version 3 the ML-KEM ciphertext with its length. */
     private fun headerLength(bytes: ByteArray): Int {
         if (bytes[4] == SealedFormat.VERSION) return 4 + 1 + 4 + 16 + 2 + 120 + 2 + 1568
-        val keyLength = ((bytes[27].toInt() and 0xff) shl 8) or (bytes[28].toInt() and 0xff)
+        val keyLength = ((bytes[25].toInt() and 0xff) shl 8) or (bytes[26].toInt() and 0xff)
         return 4 + 1 + 4 + 16 + 2 + keyLength
     }
 
@@ -248,6 +248,56 @@ class SealedFormatTest {
                     assertEquals("quantum $quantum chunk $chunk plain $plain", 0L, length(k) % quantum)
                     for (shorter in SealedFormat.TRAILER until k) assertTrue(length(shorter) % quantum != 0L)
                 }
+            }
+        }
+    }
+
+    /** The length of the header [file] opens with, as the reader parses it. */
+    private fun parsedHeaderLength(file: File): Int = RandomAccessFile(file, "r").use { SealedFormat.readHeader(it).bytes.size }
+
+    @Test
+    fun theHeaderLengthsTheTestsAssumeAreTheOnesTheReaderParses() {
+        val v3 = seal(Random(1).nextBytes(10)).readBytes()
+        assertEquals(1717, parsedHeaderLength(seal(Random(1).nextBytes(10))))
+        assertEquals(1717, headerLength(v3))
+        for (version in listOf<Byte>(1, 2)) {
+            val file = seal(Random(2).nextBytes(10), to = p256Keys, version = version)
+            assertEquals(118, parsedHeaderLength(file))
+            assertEquals(118, headerLength(file.readBytes()))
+        }
+    }
+
+    @Test
+    fun paddingToTheQuantumHoldsWithTheVersion3Header() {
+        // The same search as for the shorter header, over the 1717 bytes of version 3, whose one chunk size is the default.
+        val header = 1717
+        val chunk = SealedFormat.DEFAULT_CHUNK
+        for (quantum in listOf(SealedFormat.MEDIA_QUANTUM, SealedFormat.SMALL_QUANTUM)) {
+            val plains = (0L..3000L) + (1L..40L).map { quantum - header - 16 - it } + (-40L..40L).map { chunk + it } +
+                (-40L..40L).map { 2L * chunk + it } + listOf(100_000L, 1_000_000L)
+            for (plain in plains.filter { it >= 0 }) {
+                val k = SealedFormat.paddingFor(header, plain, chunk, quantum)
+                assertTrue("quantum $quantum plain $plain padding $k", k in SealedFormat.TRAILER..SealedFormat.MAX_PADDING)
+                fun length(padding: Int): Long {
+                    val total = plain + padding
+                    return header + total + ((total + chunk - 1) / chunk) * SealedFormat.TAG
+                }
+                assertEquals("quantum $quantum plain $plain", 0L, length(k) % quantum)
+                for (shorter in SealedFormat.TRAILER until k) assertTrue(length(shorter) % quantum != 0L)
+            }
+        }
+    }
+
+    @Test
+    fun aVersion3FileIsAMultipleOfItsQuantumWhereTheHeaderDecidesTheLength() {
+        for (quantum in listOf(SealedFormat.MEDIA_QUANTUM, SealedFormat.SMALL_QUANTUM)) {
+            // Payloads that end just under or over the first quantum, which the 1717-byte header and the tag move.
+            val sizes = (-60..60 step 3).map { quantum - 1717 - 16 - SealedFormat.TRAILER + it }
+            for (size in sizes.filter { it >= 0 }) {
+                val data = Random(size).nextBytes(size)
+                val file = seal(data, quantum = quantum)
+                assertEquals("quantum $quantum size $size", 0L, file.length() % quantum)
+                SealedFile(file, keys).use { assertArrayEquals("quantum $quantum size $size", data, it.readAll()) }
             }
         }
     }
