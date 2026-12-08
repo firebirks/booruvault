@@ -143,7 +143,7 @@ class AppContainer(private val context: Context) {
     val apiHttp: RoutedClient = tor.routed(apiBase)
 
     val vaultStore = VaultStore(vaultDir, vault, json, scope)
-    val rekeyer = VaultRekeyer(vaultDir, vault, scope)
+    val rekeyer = VaultRekeyer(vaultDir, vault, scope, onDamagedDeleted = settings::addUpgradeDeletedFiles)
     val transfer = VaultTransfer(context, vaultStore)
     val backups = BackupRunner(context, VaultBackup(vaultDir, vault, json), vault, scope) {
         ContextCompat.startForegroundService(context, Intent(context, BackupService::class.java))

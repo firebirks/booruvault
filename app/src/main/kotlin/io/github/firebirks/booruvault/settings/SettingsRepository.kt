@@ -6,6 +6,7 @@ import io.github.firebirks.booruvault.booru.Rating
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.vault.SealedJson
 import io.github.firebirks.booruvault.vault.TagCollection
+import io.github.firebirks.booruvault.vault.UpgradeNotice
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
 import kotlinx.coroutines.CancellationException
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,6 +66,10 @@ data class AppSettings(
     /** How many searches named each tag, per source id; the most used are offered with the favourites. */
     val tagUses: Map<String, Map<String, Int>> = emptyMap(),
     val secureScreen: Boolean = true,
+    /** Set by an upgrade of the vault, kept here until the user has seen it. */
+    val upgradeNotice: UpgradeNotice? = null,
+    /** Damaged files the upgrade deleted, kept here until the user has been told. */
+    val upgradeDeletedFiles: Int = 0,
 ) {
     val selectedSource: BooruSource?
         get() = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
@@ -114,21 +121,39 @@ class SettingsRepository(root: File, private val vault: VaultManager, json: Json
                 }
             }
         }
+        // Whenever the settings are ready and the vault holds a notice, not only after the read that
+        // follows an unlock: a fingerprint opens a version 1 vault first and the password upgrades it later.
+        scope.launch(Dispatchers.IO) {
+            combine(_ready, vault.upgradeNotice) { ready, notice -> if (ready) notice else null }.collect { notice ->
+                if (notice == null) return@collect
+                mutex.withLock {
+                    // The vault forgets its copy only once ours is sealed; a failed write leaves it for the next try.
+                    if (persist { it.copy(upgradeNotice = notice) }) vault.upgradeNoticeTaken()
+                }
+            }
+        }
     }
 
-    private suspend fun edit(transform: (AppSettings) -> AppSettings) = mutex.withLock {
+    private suspend fun edit(transform: (AppSettings) -> AppSettings) {
+        mutex.withLock { persist(transform) }
+    }
+
+    /** Applies [transform] and seals the result; true only if it reached storage. Holds [mutex]. */
+    private suspend fun persist(transform: (AppSettings) -> AppSettings): Boolean {
         // Edits only make sense on settings that came from the vault.
-        if (!_ready.value) return@withLock
+        if (!_ready.value) return false
         val next = transform(_settings.value)
         _settings.value = next
         try {
             withContext(Dispatchers.IO) { vault.sealing { recipient -> store.write(recipient, next) } }
+            return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Every screen edits the settings from a coroutine of its own with no handler: a full
             // disk must be told, not crash the app.
             _failures.trySend(Problem(Problem.Code.STORAGE_WRITE, e.message ?: e.javaClass.simpleName))
+            return false
         }
     }
 
@@ -160,6 +185,25 @@ class SettingsRepository(root: File, private val vault: VaultManager, json: Json
     private companion object {
         const val MAX_TAG_USES = 100
     }
+
+    /**
+     * Adds to the count of damaged files the upgrade deleted. Waits until the settings are read for
+     * this unlock, so reports made before then all count; if the vault locks first, does nothing.
+     */
+    suspend fun addUpgradeDeletedFiles(count: Int) {
+        try {
+            combine(_ready, vault.state) { ready, state -> ready || state !is VaultState.Unlocked }.first { it }
+            edit { it.copy(upgradeDeletedFiles = it.upgradeDeletedFiles + count) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _failures.trySend(Problem(Problem.Code.STORAGE_WRITE, e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    suspend fun clearUpgradeNotice() = edit { it.copy(upgradeNotice = null) }
+    suspend fun clearUpgradeDeletedFiles() = edit { it.copy(upgradeDeletedFiles = 0) }
+
     suspend fun selectSource(id: String) = edit { it.copy(selectedSourceId = id) }
     suspend fun setRatings(ratings: Set<Rating>) = edit { it.copy(allowedRatings = ratings) }
     suspend fun setBlacklist(text: String) = edit { it.copy(blacklist = text) }
