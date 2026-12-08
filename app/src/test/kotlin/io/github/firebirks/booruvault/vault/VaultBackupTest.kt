@@ -4,6 +4,8 @@ import io.github.firebirks.booruvault.settings.SettingsRepository
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.util.ProblemException
 import io.github.firebirks.booruvault.vault.crypto.Kdf
+import io.github.firebirks.booruvault.vault.crypto.SealedFormat
+import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -318,6 +320,99 @@ class VaultBackupTest {
         val header = json.decodeFromString(VaultHeader.serializer(), whole[1].second.decodeToString())
         val later = json.encodeToString(VaultHeader.serializer(), header.copy(version = VaultHeader.CURRENT + 1)).toByteArray()
         assertRefused(Phone(), zipOf(whole.map { (name, data) -> name to if (name == "vault.json") later else data }), Problem.Code.BACKUP_NEWER)
+    }
+
+    /** A vault as 0.7.x left it, at a [Phone]'s place, with [count] items of [size] bytes sealed to its P-256 pair, and the ids they have. */
+    private fun legacy(count: Int, size: Int = 50_000): Pair<Phone, List<String>> {
+        val phone = Phone()
+        val made = LegacyVaults.create(phone.root, password, json, fastKdf)
+        val ids = List(count) { phone.store.newId() }
+        ids.forEachIndexed { n, id ->
+            val item = VaultItem(id = id, addedAt = n.toLong(), fileName = "f$n.png", mimeType = "image/png", size = size.toLong())
+            fun seal(dir: String, data: ByteArray, quantum: Int) {
+                val file = File(phone.root, "$dir/$id").apply { parentFile!!.mkdirs() }
+                SealedOutputStream(file.outputStream(), made.keys.recipient, quantum = quantum, version = SealedFormat.P256_VERSION).use { it.write(data) }
+            }
+            seal("media", Random(n).nextBytes(size), SealedFormat.MEDIA_QUANTUM)
+            seal("meta", json.encodeToString(VaultItem.serializer(), item).toByteArray(), SealedFormat.SMALL_QUANTUM)
+        }
+        return Phone(phone.root) to ids
+    }
+
+    private fun versionOf(root: File) = json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText()).version
+
+    @Test
+    fun aVersion1BackupRestoresAndUpgradesAtTheFirstUnlock() = runBlocking {
+        val (old, ids) = legacy(2)
+        val backup = old.backedUp()
+        assertEquals(1, json.decodeFromString(VaultHeader.serializer(), entries(backup)[1].second.decodeToString()).version)
+
+        val new = Phone()
+        new.backup.restore(backup.inputStream())
+        assertEquals(VaultState.Locked, new.vault.state.value)
+        assertTrue(new.vault.needsUpgrade.value)
+        assertFalse(new.vault.unlock("wrong horse".toCharArray()))
+        assertEquals(1, versionOf(new.root))
+        assertTrue(new.vault.unlock(password.toCharArray()))
+        assertEquals(VaultHeader.CURRENT, versionOf(new.root))
+        assertEquals(ids.toSet(), new.awaitItems(2).map { it.id }.toSet())
+        ids.forEachIndexed { n, id -> assertArrayEquals(Random(n).nextBytes(50_000), new.media(id)) }
+    }
+
+    @Test
+    fun aBackupWithAVersion3HeaderIsRefusedAsNewer() = runBlocking {
+        val phone = Phone()
+        phone.create()
+        val whole = entries(phone.backedUp())
+        val header = json.decodeFromString(VaultHeader.serializer(), whole[1].second.decodeToString())
+        val later = json.encodeToString(VaultHeader.serializer(), header.copy(version = 3)).toByteArray()
+        assertRefused(Phone(), zipOf(whole.map { (name, data) -> name to if (name == "vault.json") later else data }), Problem.Code.BACKUP_NEWER)
+    }
+
+    @Test
+    fun aBackupRunningWhenTheUpgradeSwitchesKeysFailsCleanly() = runBlocking {
+        val (phone, _) = legacy(3, size = 200_000)
+        var upgraded = false
+        val out = object : OutputStream() {
+            override fun write(b: Int) = Unit
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (upgraded) return
+                upgraded = true
+                runBlocking { assertTrue(phone.vault.unlock(password.toCharArray())) }
+            }
+        }
+        try {
+            phone.backup.write(out)
+            fail("files sealed since the header was written would be lost to it")
+        } catch (e: ProblemException) {
+            assertEquals(Problem.Code.BACKUP_KEY_CHANGED, e.problem.code)
+        }
+        assertTrue(upgraded)
+        assertEquals(VaultHeader.CURRENT, versionOf(phone.root))
+        // Nothing but the vault itself is left.
+        assertTrue(phone.files().all { it.startsWith("vault" + File.separator) })
+    }
+
+    @Test
+    fun aBackupMadeDuringTheUpgradeCarriesTheP256PairsAndFinishesAfterRestore() = runBlocking {
+        val (old, ids) = legacy(2)
+        // No re-keyer runs here: the files stay sealed to the pair the upgrade retired.
+        assertTrue(old.vault.unlock(password.toCharArray()))
+        assertTrue(old.vault.upgradeResealing.value)
+        val backup = old.backedUp()
+        assertEquals(listOf(RetiredKey.P256), json.decodeFromString(VaultHeader.serializer(), entries(backup)[1].second.decodeToString()).retired.map { it.kind })
+
+        val new = Phone()
+        new.backup.restore(backup.inputStream())
+        assertTrue(new.vault.upgradeResealing.value)
+        VaultRekeyer(new.root, new.vault, scope)
+        assertTrue(new.vault.unlock(password.toCharArray()))
+        withTimeout(30_000) { new.vault.rekeyPending.first { !it } }
+        assertEquals(ids.toSet(), new.awaitItems(2).map { it.id }.toSet())
+        for (dir in listOf("media", "meta")) {
+            for (file in File(new.root, dir).listFiles()!!) assertEquals(file.path, SealedFormat.VERSION, SealedFormat.versionOf(file))
+        }
+        ids.forEachIndexed { n, id -> assertArrayEquals(Random(n).nextBytes(50_000), new.media(id)) }
     }
 
     @Test
