@@ -185,8 +185,12 @@ class SettingsRepository(
         // An edit shows at once; what the vault holds until it is sealed shows only once it is.
         if (keepUnsaved) _settings.value = next
         try {
-            withContext(Dispatchers.IO) { vault.sealing { recipient -> store.write(recipient, next) } }
-            if (!keepUnsaved) _settings.value = next
+            val sealed = withContext(Dispatchers.IO) { vault.sealing { recipient -> store.write(recipient, next) } } != null
+            if (!keepUnsaved) {
+                // With no vault to seal to, nothing was sealed.
+                if (!sealed) return false
+                _settings.value = next
+            }
             return true
         } catch (e: CancellationException) {
             throw e
