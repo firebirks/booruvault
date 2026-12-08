@@ -310,6 +310,21 @@ class VaultTest {
     }
 
     @Test
+    fun theSealingKeyIsDecodedOncePerHeader() = runBlocking {
+        val vault = VaultManager(tmp.newFolder(), json)
+        vault.create("first password".toCharArray(), fastKdf)
+        val first = vault.recipient!!
+        assertTrue(first === vault.recipient)
+        assertTrue(vault.changePassword("first password".toCharArray(), "second password".toCharArray()))
+        val second = vault.recipient!!
+        assertFalse(second === first)
+        assertTrue(second === vault.recipient)
+        // Locked, the header is the same: so is the key.
+        vault.lock()
+        assertTrue(second === vault.recipient)
+    }
+
+    @Test
     fun changePasswordReplacesTheKeyPair() = runBlocking {
         val root = tmp.newFolder()
         val vault = VaultManager(root, json)

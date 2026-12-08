@@ -148,6 +148,7 @@ class MissingRetiredKeyTest {
         all.forEach { assertTrue(it.path, it.exists()) }
         assertEquals(0, deleted.get())
         assertEquals(1, vault.missingRetired.value)
+        assertEquals("a missing pair is not a file", 0, rekeyer.held.value)
         assertEquals(listed, header(root))
         assertTrue(vault.rekeyPending.value)
         assertFalse(File(root, "format-3").exists())

@@ -189,9 +189,23 @@ class VaultManager(
     }
     val state: StateFlow<VaultState> = _state.asStateFlow()
 
-    /** The sealing key, or null before a vault exists. */
+    /** A header's sealing key, with the header it was decoded from. */
+    private class Decoded(val header: VaultHeader, val recipient: Recipient)
+
+    /** The last [recipient] decoded; one pair, swapped whole, so a racing reader sees one or the other. */
+    @Volatile
+    private var decoded: Decoded? = null
+
+    /**
+     * The sealing key, or null before a vault exists. Decoded once per header, the hybrid key's
+     * strict checks included, rather than at every sealed write; again whenever the header changes.
+     */
     val recipient: Recipient?
-        get() = header?.let(::recipientOf)
+        get() {
+            val current = header ?: return null
+            decoded?.let { if (it.header === current) return it.recipient }
+            return recipientOf(current).also { decoded = Decoded(current, it) }
+        }
 
     @PublishedApi
     internal val sealingWrites = java.util.concurrent.atomic.AtomicInteger()

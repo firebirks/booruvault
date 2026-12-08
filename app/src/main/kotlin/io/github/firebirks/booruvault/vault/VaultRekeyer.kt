@@ -150,9 +150,8 @@ class VaultRekeyer internal constructor(
     private val _held = MutableStateFlow(0)
 
     /**
-     * Files that held the last run back (UNREADABLE or NOT_WRITTEN), one more while a folder of
-     * the vault could not be listed, and each retired pair the header lists that did not open;
-     * stays after the run stops, reset when a run starts.
+     * Files that held the last run back (UNREADABLE or NOT_WRITTEN), and one more while a folder
+     * of the vault could not be listed; stays after the run stops, reset when a run starts.
      */
     val held: StateFlow<Int> = _held.asStateFlow()
 
@@ -201,9 +200,9 @@ class VaultRekeyer internal constructor(
 
     /**
      * The streak of each file a run has tried and not seen through, and how its listings of the
-     * vault's folders went, with [held] kept in step; [missing] retired pairs count there too.
+     * vault's folders went, with [held] kept in step.
      */
-    private inner class Streaks(private val missing: Int = 0) {
+    private inner class Streaks {
         private val byFile = HashMap<File, Streak>()
 
         /** How many streaks hold the run back. */
@@ -253,7 +252,7 @@ class VaultRekeyer internal constructor(
         }
 
         private fun publish() {
-            _held.value = holding + (if (unlisted > 0) 1 else 0) + missing
+            _held.value = holding + (if (unlisted > 0) 1 else 0)
         }
     }
 
@@ -282,7 +281,7 @@ class VaultRekeyer internal constructor(
         val kind = if (vault.upgradeResealing.value) RekeyKind.UPGRADE else RekeyKind.PASSWORD
         val started = System.currentTimeMillis()
         root.walkTopDown().filter { it.isFile && it.name.endsWith(SUFFIX) }.forEach { it.delete() }
-        val streaks = Streaks(missing)
+        val streaks = Streaks()
         var cleanPasses = 0
         while (true) {
             // A write begun under the old pair can land after the listing, unseen by this pass.
