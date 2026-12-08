@@ -322,40 +322,15 @@ class VaultManager(
                 Secrets.wipe(new)
             }
             val (updated, opened) = try {
-                if (oldKeys is P256Keys) {
-                    // A version 1 vault: the very upgrade a password entry does, under the new key.
-                    upgradeHeader(current, kek, oldKeys).let { (header, keys) -> header.copy(kdf = kdf) to keys }
-                } else {
-                    val pair = HybridKem.generate()
-                    try {
-                        val retiredKeys = listOf(oldKeys.withRetired(emptyList())) + oldKeys.retired
-                        current.copy(
-                            version = VaultHeader.CURRENT,
-                            kdf = kdf,
-                            publicKey = pair.publicKey.encoded.toBase64(),
-                            wrappedPrivateKey = wrapHybrid(kek, pair.privateKey).toBase64(),
-                            biometricWrapped = null,
-                            biometricIv = null,
-                            retired = retiredKeys.map { boxRetired(pair.publicKey, it) },
-                        ) to HybridKeys(HybridRecipient(pair.publicKey), pair.privateKey, retiredKeys)
-                    } catch (e: Throwable) {
-                        pair.privateKey.wipe()
-                        throw e
-                    }
-                }
+                writeUpgrade(current, kek, oldKeys, kdf)
             } finally {
                 kek.fill(0)
-            }
-            try {
-                writeHeader(updated)
-            } catch (e: Throwable) {
-                opened.privateKey.wipe()
-                throw e
             }
             publishHeader(updated)
             if (current.version == 1) _upgradeNotice.value = UpgradeNotice(current.biometricWrapped != null)
             // Locked meanwhile: the new keys go to no one.
-            if (_state.replaceKeys { VaultState.Unlocked(opened) } == null) opened.destroyPrivateKeys()
+            val replaced = _state.replaceKeys { VaultState.Unlocked(opened) }
+            if (replaced == null) opened.destroyPrivateKeys() else replaced.keys.destroyPrivateKeys()
             true
         }
     }
@@ -385,7 +360,8 @@ class VaultManager(
                     }
                     publishHeader(updated)
                     _upgradeNotice.value = UpgradeNotice(current.biometricWrapped != null)
-                    if (_state.replaceKeys { VaultState.Unlocked(upgraded) } == null) upgraded.destroyPrivateKeys()
+                    val replaced = _state.replaceKeys { VaultState.Unlocked(upgraded) }
+                    if (replaced == null) upgraded.destroyPrivateKeys() else replaced.keys.destroyPrivateKeys()
                     UpgradeResult.UPGRADED
                 } finally {
                     kek.fill(0)
@@ -397,17 +373,24 @@ class VaultManager(
     }
 
     /**
-     * The version 2 header that replaces the version 1 [current], and the hybrid keys it holds, with
-     * the P-256 pair [p256] and the ones retired in [current] boxed to the new key, current first.
-     * The private key is wrapped under [kek], the KDF is kept, and the biometric copy is dropped.
-     * Nothing is written; the new private key is wiped if this throws.
+     * The version 2 header that replaces [current], and the hybrid keys it holds, with the pair
+     * [old] and the ones retired under it boxed to the new key, current first. The private key is
+     * wrapped under [kek], the KDF is [kdf] (kept, unless a password change makes new ones), and
+     * the biometric copy is dropped. Every retirement, an upgrade's or a password change's, is
+     * built here. Nothing is written; the new private key is wiped if this throws.
      */
-    private fun upgradeHeader(current: VaultHeader, kek: ByteArray, p256: P256Keys): Pair<VaultHeader, HybridKeys> {
+    private fun upgradeHeader(
+        current: VaultHeader,
+        kek: ByteArray,
+        old: VaultKeys,
+        kdf: KdfParams = current.kdf,
+    ): Pair<VaultHeader, HybridKeys> {
         val pair = HybridKem.generate()
         try {
-            val retiredKeys = listOf(p256.withRetired(emptyList())) + p256.retired
+            val retiredKeys = listOf(old.withRetired(emptyList())) + old.retired
             val updated = current.copy(
                 version = VaultHeader.CURRENT,
+                kdf = kdf,
                 publicKey = pair.publicKey.encoded.toBase64(),
                 wrappedPrivateKey = wrapHybrid(kek, pair.privateKey).toBase64(),
                 biometricWrapped = null,
@@ -422,8 +405,13 @@ class VaultManager(
     }
 
     /** [upgradeHeader], written to disk; the header on disk is unchanged and the new key wiped if it throws. */
-    private fun writeUpgrade(current: VaultHeader, kek: ByteArray, p256: P256Keys): Pair<VaultHeader, HybridKeys> {
-        val built = upgradeHeader(current, kek, p256)
+    private fun writeUpgrade(
+        current: VaultHeader,
+        kek: ByteArray,
+        old: VaultKeys,
+        kdf: KdfParams = current.kdf,
+    ): Pair<VaultHeader, HybridKeys> {
+        val built = upgradeHeader(current, kek, old, kdf)
         try {
             writeHeader(built.first)
         } catch (e: Throwable) {
