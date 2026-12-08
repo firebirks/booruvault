@@ -169,6 +169,7 @@
     <string name="upgrade_password_text">保管庫の暗号化を置き換えています。これまで使っていた曲線 P-256 は、もはや安全ではない可能性があります。新しい鍵はパスワードでロックする必要があり、指紋ではそれができません。</string>
     <string name="upgrade_password_action">更新</string>
     <string name="upgrade_failed">更新を保存できませんでした。次回パスワードを入力したときに再試行します。</string>
+    <string name="upgrade_no_memory">現在、更新を完了するための空きメモリが足りません。ほかのアプリを閉じてからもう一度お試しください。</string>
     <string name="upgrade_notice_title">暗号化を更新しました</string>
     <string name="upgrade_notice_text">保管庫は、安全でなくなっている可能性のある P-256 に代えて、P-384 と ML-KEM-1024 を併用して暗号化するようになりました。ファイルはバックグラウンドで封印し直されています。進み具合は設定で確認できます。</string>
     <string name="upgrade_notice_backups">この更新より前に作成したバックアップは、まだ古い暗号化のままです。封印し直しが終わったら、新しいバックアップを作成し、古いものを削除してください。</string>

@@ -169,6 +169,7 @@
     <string name="upgrade_password_text">保險庫的加密正在被取代：它原先使用的曲線 P-256 可能已不再安全。新金鑰必須以你的密碼鎖定，而指紋無法做到這一點。</string>
     <string name="upgrade_password_action">更新</string>
     <string name="upgrade_failed">無法儲存此次更新。下次輸入密碼時會再次嘗試。</string>
+    <string name="upgrade_no_memory">目前可用記憶體不足，無法完成此次更新。請關閉其他應用程式後再試一次。</string>
     <string name="upgrade_notice_title">加密已更新</string>
     <string name="upgrade_notice_text">保險庫現在同時使用 P-384 和 ML-KEM-1024 加密，取代了可能已不再安全的 P-256。其中的檔案正在背景重新密封；設定中會顯示進度。</string>
     <string name="upgrade_notice_backups">在此次更新之前製作的備份仍使用舊的加密。重新密封完成後，請製作新的備份並刪除舊備份。</string>

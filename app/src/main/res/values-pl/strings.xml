@@ -187,6 +187,7 @@
     <string name="upgrade_password_text">Szyfrowanie sejfu jest wymieniane: krzywa, której używało, P-256, może już nie być bezpieczna. Nowe klucze trzeba zablokować Twoim hasłem, czego odcisk palca nie potrafi.</string>
     <string name="upgrade_password_action">Aktualizuj</string>
     <string name="upgrade_failed">Nie udało się zapisać aktualizacji. Zostanie ponowiona przy następnym wpisaniu hasła.</string>
+    <string name="upgrade_no_memory">W tej chwili brakuje wolnej pamięci, aby dokończyć aktualizację. Zamknij inne aplikacje i spróbuj ponownie.</string>
     <string name="upgrade_notice_title">Szyfrowanie zaktualizowane</string>
     <string name="upgrade_notice_text">Sejf szyfruje teraz jednocześnie przez P-384 i ML-KEM-1024, zamiast przez P-256, który może już nie być bezpieczny. Jego pliki są w tle pieczętowane ponownie; w Ustawieniach widać, jak daleko to zaszło.</string>
     <string name="upgrade_notice_backups">Kopie zapasowe wykonane przed tą aktualizacją nadal używają starego szyfrowania. Gdy ponowne pieczętowanie się skończy, utwórz nową kopię zapasową i usuń stare.</string>

@@ -175,6 +175,7 @@
     <string name="upgrade_password_text">Kasanın şifrelemesi değiştiriliyor: kullandığı eğri olan P-256 artık güvenli olmayabilir. Yeni anahtarların parolanızla kilitlenmesi gerekir; bunu parmak izi yapamaz.</string>
     <string name="upgrade_password_action">Güncelle</string>
     <string name="upgrade_failed">Güncelleme kaydedilemedi. Parolayı bir sonraki girdiğinizde yeniden denenecek.</string>
+    <string name="upgrade_no_memory">Güncellemeyi tamamlamak için şu anda yeterli boş bellek yok. Diğer uygulamaları kapatıp yeniden deneyin.</string>
     <string name="upgrade_notice_title">Şifreleme güncellendi</string>
     <string name="upgrade_notice_text">Kasa artık güvenli olmayabilecek P-256 yerine P-384 ve ML-KEM-1024 ile birlikte şifreleniyor. Dosyaları arka planda yeniden mühürleniyor; Ayarlar ne kadarının bittiğini gösterir.</string>
     <string name="upgrade_notice_backups">Bu güncellemeden önce alınan yedekler hâlâ eski şifrelemeyi kullanır. Yeniden mühürleme bittiğinde yeni bir yedek alın ve eskileri silin.</string>

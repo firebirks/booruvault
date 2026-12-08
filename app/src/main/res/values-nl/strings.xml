@@ -175,6 +175,7 @@
     <string name="upgrade_password_text">De versleuteling van de kluis wordt vervangen: de curve die ze gebruikte, P-256, is mogelijk niet meer veilig. De nieuwe sleutels moeten met je wachtwoord worden vergrendeld, wat een vingerafdruk niet kan.</string>
     <string name="upgrade_password_action">Bijwerken</string>
     <string name="upgrade_failed">De update kon niet worden opgeslagen. Ze wordt opnieuw geprobeerd de volgende keer dat je het wachtwoord invoert.</string>
+    <string name="upgrade_no_memory">Er is nu niet genoeg vrij geheugen om de update af te ronden. Sluit andere apps en probeer het opnieuw.</string>
     <string name="upgrade_notice_title">Versleuteling bijgewerkt</string>
     <string name="upgrade_notice_text">De kluis versleutelt nu met P-384 en ML-KEM-1024 samen, in plaats van met P-256, dat mogelijk niet meer veilig is. De bestanden worden op de achtergrond opnieuw verzegeld; in Instellingen zie je hoe ver het is.</string>
     <string name="upgrade_notice_backups">Back-ups die vóór deze update zijn gemaakt, gebruiken nog de oude versleuteling. Maak na het opnieuw verzegelen een nieuwe back-up en verwijder de oude.</string>

@@ -169,6 +169,7 @@
     <string name="upgrade_password_text">Enkripsi brankas sedang diganti: kurva yang dipakainya, P-256, mungkin tidak lagi aman. Kunci baru harus dikunci dengan sandi Anda, yang tidak bisa dilakukan oleh sidik jari.</string>
     <string name="upgrade_password_action">Perbarui</string>
     <string name="upgrade_failed">Pembaruan tidak dapat disimpan. Pembaruan akan dicoba lagi saat Anda memasukkan sandi berikutnya.</string>
+    <string name="upgrade_no_memory">Memori kosong tidak cukup untuk menyelesaikan pembaruan saat ini. Tutup aplikasi lain lalu coba lagi.</string>
     <string name="upgrade_notice_title">Enkripsi diperbarui</string>
     <string name="upgrade_notice_text">Brankas kini dienkripsi dengan P-384 dan ML-KEM-1024 sekaligus, menggantikan P-256 yang mungkin tidak lagi aman. Berkasnya sedang disegel ulang di latar belakang; Setelan menunjukkan sejauh mana prosesnya.</string>
     <string name="upgrade_notice_backups">Cadangan yang dibuat sebelum pembaruan ini masih memakai enkripsi lama. Setelah penyegelan ulang selesai, buat cadangan baru dan hapus yang lama.</string>

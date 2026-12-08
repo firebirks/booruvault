@@ -169,6 +169,7 @@
     <string name="upgrade_password_text">Mã hóa của kho đang được thay thế: đường cong mà nó dùng, P-256, có thể không còn an toàn. Các khóa mới phải được khóa bằng mật khẩu của bạn, điều mà vân tay không làm được.</string>
     <string name="upgrade_password_action">Cập nhật</string>
     <string name="upgrade_failed">Không thể lưu bản cập nhật. Hệ thống sẽ thử lại vào lần tới bạn nhập mật khẩu.</string>
+    <string name="upgrade_no_memory">Hiện không đủ bộ nhớ trống để hoàn tất bản cập nhật. Hãy đóng các ứng dụng khác rồi thử lại.</string>
     <string name="upgrade_notice_title">Đã cập nhật mã hóa</string>
     <string name="upgrade_notice_text">Kho giờ được mã hóa bằng P-384 và ML-KEM-1024 cùng lúc, thay cho P-256 có thể không còn an toàn. Các tệp của kho đang được niêm phong lại ở chế độ nền; Cài đặt cho biết đã được đến đâu.</string>
     <string name="upgrade_notice_backups">Các bản sao lưu tạo trước bản cập nhật này vẫn dùng mã hóa cũ. Khi việc niêm phong lại xong, hãy tạo bản sao lưu mới và xóa các bản cũ.</string>

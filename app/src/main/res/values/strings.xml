@@ -182,6 +182,7 @@
     <string name="upgrade_password_text">The vault\'s encryption is being replaced: the curve it used, P-256, may no longer be safe. The new keys must be locked with your password, which a fingerprint cannot do.</string>
     <string name="upgrade_password_action">Update</string>
     <string name="upgrade_failed">The update could not be saved. It will be tried again the next time you enter the password.</string>
+    <string name="upgrade_no_memory">There is not enough free memory to finish the update right now. Close other apps and try again.</string>
     <string name="upgrade_notice_title">Encryption updated</string>
     <string name="upgrade_notice_text">The vault now encrypts with P-384 and ML-KEM-1024 together, in place of P-256, which may no longer be safe. Its files are being re-sealed in the background; Settings shows how far it is.</string>
     <string name="upgrade_notice_backups">Backups made before this update still use the old encryption. Once the re-sealing has finished, make a new backup and delete the old ones.</string>

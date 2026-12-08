@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">설정을 읽을 수 없어 처음부터 다시 시작합니다. 파일은 %1$s(으)로 보관되었습니다</string>
     <string name="problem_backup_unreadable">이 파일은 BooruVault 백업이 아니거나, 불완전하거나 손상되었습니다</string>
     <string name="problem_backup_newer">이 백업은 더 최신 버전의 앱에서 만들어졌습니다. 앱을 업데이트한 후 복원하세요.</string>
-    <string name="problem_backup_key_changed">백업을 만드는 동안 금고의 키가 바뀌었습니다(비밀번호 변경 또는 보안 업데이트). 백업을 다시 만드세요.</string>
+    <string name="problem_backup_key_changed">백업을 만드는 동안 보관함의 키가 바뀌었습니다(비밀번호 변경 또는 보안 업데이트). 백업을 다시 만드세요.</string>
     <string name="problem_unknown">오류: %1$s</string>
     <string name="rating_general">일반</string>
     <string name="rating_sensitive">민감</string>
@@ -158,8 +158,8 @@
         <item quantity="other">%d자 이상</item>
     </plurals>
     <string name="password_changed">비밀번호가 변경되었습니다</string>
-    <string name="password_change_rekey_note">금고의 키도 교체됩니다. 이후 모든 파일이 백그라운드에서 새 키로 다시 봉인됩니다. 완료될 때까지는 이전 비밀번호로 연 금고의 오래된 사본으로 아직 다시 봉인되지 않은 파일을 읽을 수 있습니다. 생체 인식 잠금 해제는 꺼지며 다시 켤 수 있습니다.</string>
-    <string name="rekey_title">새 키로 금고를 다시 봉인하는 중</string>
+    <string name="password_change_rekey_note">보관함의 키도 교체됩니다. 이후 모든 파일이 백그라운드에서 새 키로 다시 봉인됩니다. 완료될 때까지는 이전 비밀번호로 연 보관함의 오래된 사본으로 아직 다시 봉인되지 않은 파일을 읽을 수 있습니다. 생체 인식 잠금 해제는 꺼지며 다시 켤 수 있습니다.</string>
+    <string name="rekey_title">새 키로 보관함을 다시 봉인하는 중</string>
     <string name="repad_title">크기를 숨기기 위해 파일을 다시 봉인하는 중</string>
     <plurals name="rekey_progress">
         <item quantity="other">%2$d개 중 %1$d개 파일. 잠그면 일시 중지되고 다음 잠금 해제 때 이어집니다.</item>
@@ -169,12 +169,13 @@
     <string name="upgrade_password_text">보관함의 암호화를 교체하는 중입니다. 지금까지 사용한 곡선 P-256은 더 이상 안전하지 않을 수 있습니다. 새 키는 비밀번호로 잠가야 하며, 지문으로는 할 수 없습니다.</string>
     <string name="upgrade_password_action">업데이트</string>
     <string name="upgrade_failed">업데이트를 저장하지 못했습니다. 다음에 비밀번호를 입력할 때 다시 시도합니다.</string>
+    <string name="upgrade_no_memory">지금은 업데이트를 마치는 데 필요한 여유 메모리가 부족합니다. 다른 앱을 닫고 다시 시도하세요.</string>
     <string name="upgrade_notice_title">암호화가 업데이트됨</string>
-    <string name="upgrade_notice_text">이제 보관함는 더 이상 안전하지 않을 수 있는 P-256 대신 P-384와 ML-KEM-1024를 함께 사용해 암호화합니다. 파일은 백그라운드에서 다시 봉인되는 중이며, 진행 상황은 설정에서 볼 수 있습니다.</string>
+    <string name="upgrade_notice_text">이제 보관함은 더 이상 안전하지 않을 수 있는 P-256 대신 P-384와 ML-KEM-1024를 함께 사용해 암호화합니다. 파일은 백그라운드에서 다시 봉인되는 중이며, 진행 상황은 설정에서 볼 수 있습니다.</string>
     <string name="upgrade_notice_backups">이 업데이트 전에 만든 백업은 아직 이전 암호화를 사용합니다. 다시 봉인이 끝나면 새 백업을 만들고 이전 백업은 삭제하세요.</string>
     <string name="upgrade_notice_biometric">생체 인식 잠금 해제는 이전 키를 가지고 있었으므로 꺼졌습니다.</string>
-    <string name="upgrade_title">보관함를 새 암호화로 다시 봉인하는 중</string>
-    <string name="backup_upgrade_note">보관함를 아직 새 암호화로 다시 봉인하는 중입니다. 지금 만든 백업은 아직 끝나지 않은 파일에 대해 이전 암호화를 유지합니다.</string>
+    <string name="upgrade_title">보관함을 새 암호화로 다시 봉인하는 중</string>
+    <string name="backup_upgrade_note">보관함을 아직 새 암호화로 다시 봉인하는 중입니다. 지금 만든 백업은 아직 끝나지 않은 파일에 대해 이전 암호화를 유지합니다.</string>
     <plurals name="upgrade_deleted_text">
         <item quantity="other">손상된 파일 %d개를 더 이상 읽을 수 없어 이전 키와 함께 삭제했습니다.</item>
     </plurals>

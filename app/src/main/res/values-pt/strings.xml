@@ -181,6 +181,7 @@
     <string name="upgrade_password_text">A criptografia do cofre está sendo substituída: a curva que ele usava, P-256, pode não ser mais segura. As novas chaves precisam ser trancadas com a sua senha, o que uma impressão digital não consegue fazer.</string>
     <string name="upgrade_password_action">Atualizar</string>
     <string name="upgrade_failed">Não foi possível salvar a atualização. Ela será tentada de novo na próxima vez que você inserir a senha.</string>
+    <string name="upgrade_no_memory">Não há memória livre suficiente para concluir a atualização agora. Feche outros apps e tente de novo.</string>
     <string name="upgrade_notice_title">Criptografia atualizada</string>
     <string name="upgrade_notice_text">O cofre agora é criptografado com P-384 e ML-KEM-1024 juntos, no lugar do P-256, que pode não ser mais seguro. Os arquivos estão sendo selados de novo em segundo plano; os Ajustes mostram até onde foi.</string>
     <string name="upgrade_notice_backups">Os backups feitos antes desta atualização ainda usam a criptografia antiga. Quando o novo selamento terminar, faça um backup novo e apague os antigos.</string>

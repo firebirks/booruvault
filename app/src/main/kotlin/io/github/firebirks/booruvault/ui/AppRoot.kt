@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -177,21 +178,23 @@ private fun UpgradeDialogs() {
         needsUpgrade -> Unit
         notice != null -> {
             val activity = context.findActivity() as? FragmentActivity
-            val offerBiometric = notice.biometricWasOn && activity != null && BiometricKey.isAvailable(context)
+            val canTurnOn = notice.biometricWasOn && activity != null && BiometricKey.isAvailable(context)
             val clear: () -> Unit = { scope.launch { container.settings.clearUpgradeNotice() } }
             AlertDialog(
-                onDismissRequest = clear,
+                // The backup advice is said once: only a button closes this, not a tap outside or Back.
+                onDismissRequest = {},
+                properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
                 icon = { Icon(Icons.Outlined.Lock, null) },
                 title = { Text(stringResource(R.string.upgrade_notice_title)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.upgrade_notice_text))
                         Text(stringResource(R.string.upgrade_notice_backups))
-                        if (offerBiometric) Text(stringResource(R.string.upgrade_notice_biometric))
+                        if (notice.biometricWasOn) Text(stringResource(R.string.upgrade_notice_biometric))
                     }
                 },
                 confirmButton = {
-                    if (offerBiometric) {
+                    if (canTurnOn) {
                         TextButton(onClick = {
                             clear()
                             enrollBiometric(activity, container.vault, container.scope) { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
@@ -200,7 +203,7 @@ private fun UpgradeDialogs() {
                         TextButton(onClick = clear) { Text(stringResource(R.string.action_close)) }
                     }
                 },
-                dismissButton = if (offerBiometric) {
+                dismissButton = if (canTurnOn) {
                     { TextButton(onClick = clear) { Text(stringResource(R.string.action_not_now)) } }
                 } else {
                     null

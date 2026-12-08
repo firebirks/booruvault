@@ -169,6 +169,7 @@
     <string name="upgrade_password_text">保险库的加密正在被替换：它原先使用的曲线 P-256 可能已不再安全。新密钥必须用你的密码锁定，而指纹无法做到这一点。</string>
     <string name="upgrade_password_action">更新</string>
     <string name="upgrade_failed">无法保存此次更新。下次输入密码时会再次尝试。</string>
+    <string name="upgrade_no_memory">当前可用内存不足，无法完成此次更新。请关闭其他应用后重试。</string>
     <string name="upgrade_notice_title">加密已更新</string>
     <string name="upgrade_notice_text">保险库现在同时使用 P-384 和 ML-KEM-1024 加密，取代了可能已不再安全的 P-256。其中的文件正在后台重新密封；设置中会显示进度。</string>
     <string name="upgrade_notice_backups">在此次更新之前制作的备份仍使用旧的加密。重新密封完成后，请制作新的备份并删除旧备份。</string>

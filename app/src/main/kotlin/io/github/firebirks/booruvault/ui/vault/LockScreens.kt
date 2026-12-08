@@ -139,6 +139,7 @@ fun UnlockScreen(title: String, subtitle: String) {
     val needsUpgrade by vault.needsUpgrade.collectAsStateWithLifecycle()
     val wrongPassword = stringResource(R.string.password_wrong)
     val headerMismatch = stringResource(R.string.vault_header_mismatch)
+    val noMemory = stringResource(R.string.upgrade_no_memory)
     val biometricChanged = stringResource(R.string.biometric_changed)
     val unlockFailed = stringResource(R.string.unlock_failed)
     val promptTitle = stringResource(R.string.biometric_unlock_title)
@@ -158,7 +159,7 @@ fun UnlockScreen(title: String, subtitle: String) {
             } catch (_: KdfMemoryException) {
                 // The key could not be derived for want of memory: said, not thrown.
                 working = false
-                error = headerMismatch
+                error = noMemory
                 return@launch
             }
             working = false
@@ -272,6 +273,9 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
     val wrongPassword = stringResource(R.string.password_wrong)
     val failed = stringResource(R.string.upgrade_failed)
     val headerMismatch = stringResource(R.string.vault_header_mismatch)
+    val noMemory = stringResource(R.string.upgrade_no_memory)
+    // After an upgrade that was refused or not saved the fingerprint wording is stale: say what happened.
+    val writeFailed by vault.upgradeWriteFailed.collectAsStateWithLifecycle()
 
     fun submit() {
         if (password.isEmpty() || working) return
@@ -288,7 +292,7 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
             } catch (_: KdfMemoryException) {
                 // The key could not be derived for want of memory: said, not thrown.
                 working = false
-                error = headerMismatch
+                error = noMemory
                 return@launch
             }
             working = false
@@ -309,7 +313,7 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.upgrade_password_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.upgrade_password_text))
+                Text(stringResource(if (writeFailed) R.string.upgrade_failed else R.string.upgrade_password_text))
                 PasswordField(
                     value = password,
                     onValueChange = {
