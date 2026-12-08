@@ -110,7 +110,7 @@ object Aead {
 object EciesBox {
     private val INFO = "BooruVault key box v1".toByteArray()
 
-    fun seal(recipient: Recipient, plaintext: ByteArray, aad: ByteArray): ByteArray {
+    fun seal(recipient: P256Recipient, plaintext: ByteArray, aad: ByteArray): ByteArray {
         val ephemeral = EcKeys.generate(EcCurve.P256)
         val ephemeralKey = ephemeral.public.encoded
         val key = boxKey(EcKeys.agree(ephemeral.private, recipient.key), ephemeralKey, recipient)
@@ -124,7 +124,7 @@ object EciesBox {
     }
 
     /** Throws [GeneralSecurityException] when [keys] are not the pair the box was sealed to. */
-    fun open(keys: VaultKeys, blob: ByteArray, aad: ByteArray): ByteArray {
+    fun open(keys: P256Keys, blob: ByteArray, aad: ByteArray): ByteArray {
         if (blob.size < 2) throw GeneralSecurityException("box too short")
         val length = ((blob[0].toInt() and 0xff) shl 8) or (blob[1].toInt() and 0xff)
         if (length !in 1..512 || blob.size < 2 + length) throw GeneralSecurityException("bad box")
@@ -137,7 +137,7 @@ object EciesBox {
         }
     }
 
-    private fun boxKey(shared: ByteArray, ephemeralKey: ByteArray, recipient: Recipient): ByteArray = try {
+    private fun boxKey(shared: ByteArray, ephemeralKey: ByteArray, recipient: P256Recipient): ByteArray = try {
         Hkdf.derive(shared, ByteArray(0), INFO + ephemeralKey + recipient.encoded, 32)
     } finally {
         shared.fill(0)

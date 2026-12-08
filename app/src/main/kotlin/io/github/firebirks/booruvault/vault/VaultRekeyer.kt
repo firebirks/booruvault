@@ -3,6 +3,7 @@ package io.github.firebirks.booruvault.vault
 import io.github.firebirks.booruvault.download.QueuePreviews
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.FileLocks
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
@@ -186,6 +187,8 @@ class VaultRekeyer(
      * than an empty new one; and it stops where it is when the vault locks, the copy deleted.
      */
     private suspend fun reseal(file: File, keys: VaultKeys): Outcome {
+        // Files are sealed to P-256 pairs only for now; the vault holds no other kind yet.
+        val target = keys.recipient as? P256Recipient ?: return Outcome.NOT_WRITTEN
         // Taken before the file is opened: a file replaced between the two would pass as unchanged.
         // Its identity on storage too: a file put in place by a rename is a new one, even when
         // its time, to the second, and its padded length are the same.
@@ -224,7 +227,7 @@ class VaultRekeyer(
             } catch (e: Exception) {
                 return Outcome.NOT_WRITTEN
             }
-            val out = SealedOutputStream(raw.buffered(256 * 1024), keys.recipient, quantum = quantum)
+            val out = SealedOutputStream(raw.buffered(256 * 1024), target, quantum = quantum)
             // A copy given up is dropped as it stands, with no final chunk and no sync, then deleted.
             fun drop() {
                 raw.abandon()

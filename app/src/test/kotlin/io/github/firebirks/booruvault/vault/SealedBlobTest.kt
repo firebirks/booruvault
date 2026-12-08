@@ -2,10 +2,10 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
-import io.github.firebirks.booruvault.vault.crypto.Recipient
+import io.github.firebirks.booruvault.vault.crypto.P256Keys
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedBlob
 import io.github.firebirks.booruvault.vault.crypto.SyncedFileOutputStream
-import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,7 +20,7 @@ class SealedBlobTest {
     val tmp = TemporaryFolder()
 
     private val pair = EcKeys.generate(EcCurve.P256)
-    private val keys = VaultKeys(Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
 
     @Test
     fun aSyncedStreamClosedAgainThrowsNothing() {

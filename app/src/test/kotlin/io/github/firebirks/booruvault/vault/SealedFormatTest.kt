@@ -2,11 +2,11 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
-import io.github.firebirks.booruvault.vault.crypto.Recipient
+import io.github.firebirks.booruvault.vault.crypto.P256Keys
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
-import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -25,7 +25,7 @@ class SealedFormatTest {
     val tmp = TemporaryFolder()
 
     private val pair = EcKeys.generate(EcCurve.P256)
-    private val keys = VaultKeys(Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
 
     private fun seal(data: ByteArray, chunk: Int = 1024, version: Byte = SealedFormat.VERSION, quantum: Int = SealedFormat.MEDIA_QUANTUM): File {
         val file = tmp.newFile()
@@ -218,7 +218,7 @@ class SealedFormatTest {
     fun wrongKeyFails() {
         val file = seal(Random(8).nextBytes(2000))
         val other = EcKeys.generate(EcCurve.P256)
-        val otherKeys = VaultKeys(Recipient.fromEncoded(other.public.encoded), other.private)
+        val otherKeys = P256Keys(P256Recipient.fromEncoded(other.public.encoded), other.private)
         expectFailure { SealedFile(file, otherKeys).use { it.readAll() } }
     }
 
@@ -236,14 +236,14 @@ class SealedFormatTest {
         val data = Random(11).nextBytes(5_000)
         val file = seal(data)
         val newPair = EcKeys.generate(EcCurve.P256)
-        val newKeys = VaultKeys(Recipient.fromEncoded(newPair.public.encoded), newPair.private, retired = listOf(keys))
+        val newKeys = P256Keys(P256Recipient.fromEncoded(newPair.public.encoded), newPair.private, retired = listOf(keys))
         SealedFile(file, newKeys).use { sealed ->
             assertArrayEquals(data, sealed.readAll())
             assertArrayEquals(keys.recipient.encoded, sealed.sealedTo.encoded)
         }
         SealedFile(file, keys).use { assertArrayEquals(keys.recipient.encoded, it.sealedTo.encoded) }
         try {
-            SealedFile(file, VaultKeys(newKeys.recipient, newKeys.privateKey)).use { it.readAll() }
+            SealedFile(file, newKeys.withRetired(emptyList())).use { it.readAll() }
             fail("a pair the file was not sealed to must not read it")
         } catch (_: GeneralSecurityException) {
         }

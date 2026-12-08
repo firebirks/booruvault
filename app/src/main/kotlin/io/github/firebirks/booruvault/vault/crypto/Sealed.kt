@@ -20,9 +20,23 @@ import javax.crypto.spec.SecretKeySpec
 import javax.security.auth.Destroyable
 
 /** The vault's public key together with the exact bytes it is stored as, which feed the KDF. */
-class Recipient(val key: ECPublicKey, val encoded: ByteArray) {
+sealed interface Recipient {
+    val encoded: ByteArray
+}
+
+/** A P-256 public key: what a vault not yet upgraded is sealed to. */
+class P256Recipient(val key: ECPublicKey, override val encoded: ByteArray) : Recipient {
     companion object {
-        fun fromEncoded(encoded: ByteArray) = Recipient(EcKeys.legacyP256PublicKey(encoded), encoded)
+        fun fromEncoded(encoded: ByteArray) = P256Recipient(EcKeys.legacyP256PublicKey(encoded), encoded)
+    }
+}
+
+/** A hybrid P-384 + ML-KEM-1024 public key. */
+class HybridRecipient(val key: HybridPublicKey) : Recipient {
+    override val encoded: ByteArray get() = key.encoded
+
+    companion object {
+        fun fromEncoded(encoded: ByteArray) = HybridRecipient(HybridPublicKey.decode(encoded))
     }
 }
 
@@ -30,15 +44,45 @@ class Recipient(val key: ECPublicKey, val encoded: ByteArray) {
  * The vault's key pair, plus any [retired] pairs whose files are still being re-sealed after a
  * password change. A reader tries the current pair first, then the retired ones.
  */
-class VaultKeys(val recipient: Recipient, val privateKey: PrivateKey, val retired: List<VaultKeys> = emptyList()) {
+sealed class VaultKeys {
+    abstract val recipient: Recipient
+    abstract val retired: List<VaultKeys>
+
+    /** A copy of the same kind, with the same recipient and private key, holding [retired]. */
+    abstract fun withRetired(retired: List<VaultKeys>): VaultKeys
+
     /**
-     * Asks the private key, and every retired one, to wipe itself; a key that cannot stops none
-     * of the others. The platform's EC keys cannot be wiped this way: their native copy is
-     * cleared only when the GC frees it, so this is a try, not a guarantee.
+     * Asks the private key, and every directly retired one, to wipe itself; a key that cannot
+     * stops none of the others. A hybrid pair also wipes its ML-KEM seed. The platform's EC keys
+     * cannot be wiped this way: their native copy is cleared only when the GC frees it, so this
+     * is a try, not a guarantee.
      */
     fun destroyPrivateKeys() {
-        (listOf(this) + retired).forEach { keys -> (keys.privateKey as? Destroyable)?.let { runCatching { it.destroy() } } }
+        (listOf(this) + retired).forEach { keys ->
+            when (keys) {
+                is P256Keys -> (keys.privateKey as? Destroyable)?.let { runCatching { it.destroy() } }
+                is HybridKeys -> runCatching { keys.privateKey.wipe() }
+            }
+        }
     }
+}
+
+/** A P-256 key pair. */
+class P256Keys(
+    override val recipient: P256Recipient,
+    val privateKey: PrivateKey,
+    override val retired: List<VaultKeys> = emptyList(),
+) : VaultKeys() {
+    override fun withRetired(retired: List<VaultKeys>) = P256Keys(recipient, privateKey, retired)
+}
+
+/** A hybrid P-384 + ML-KEM-1024 key pair. */
+class HybridKeys(
+    override val recipient: HybridRecipient,
+    val privateKey: HybridPrivateKey,
+    override val retired: List<VaultKeys> = emptyList(),
+) : VaultKeys() {
+    override fun withRetired(retired: List<VaultKeys>) = HybridKeys(recipient, privateKey, retired)
 }
 
 /**
@@ -177,7 +221,7 @@ object SealedFormat {
         }
     }
 
-    internal fun streamKey(shared: ByteArray, header: Header, recipient: Recipient): StreamKey {
+    internal fun streamKey(shared: ByteArray, header: Header, recipient: P256Recipient): StreamKey {
         val material = Hkdf.derive(shared, header.salt, INFO + header.bytes + recipient.encoded, 32 + PREFIX)
         shared.fill(0)
         val key = SecretKeySpec(material, 0, 32, "AES")
@@ -200,7 +244,7 @@ object SealedFormat {
  */
 class SealedOutputStream(
     private val out: OutputStream,
-    private val recipient: Recipient,
+    private val recipient: P256Recipient,
     chunkSize: Int = SealedFormat.DEFAULT_CHUNK,
     private val quantum: Int = SealedFormat.MEDIA_QUANTUM,
     version: Byte = SealedFormat.VERSION,
@@ -336,12 +380,15 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
             val sealedLength = body - chunkCount * SealedFormat.TAG
             ciphertext = ByteArray(cipherChunk)
             plain = ByteArray(header.chunkSize)
-            streamKey = streamKeyFor(keys, ephemeral)
+            // Every file is P-256 for now: only the P-256 pairs among the current and retired ones can open it.
+            val candidates = (listOf(keys) + keys.retired).filterIsInstance<P256Keys>()
+            if (candidates.isEmpty()) throw GeneralSecurityException("no P-256 key pair to open the file with")
+            streamKey = streamKeyFor(candidates[0], ephemeral)
             sealedTo = if (keys.retired.isEmpty()) {
-                keys.recipient
+                candidates[0].recipient
             } else {
                 // Nothing in the header says which pair a file is sealed to; the first chunk tells.
-                (listOf(keys) + keys.retired).firstOrNull { candidate ->
+                candidates.firstOrNull { candidate ->
                     streamKey = streamKeyFor(candidate, ephemeral)
                     runCatching { load(0) }.isSuccess
                 }?.recipient ?: throw GeneralSecurityException("sealed to a key the vault no longer has")
@@ -376,7 +423,7 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
         return padding
     }
 
-    private fun streamKeyFor(candidate: VaultKeys, ephemeral: PublicKey): SealedFormat.StreamKey =
+    private fun streamKeyFor(candidate: P256Keys, ephemeral: PublicKey): SealedFormat.StreamKey =
         SealedFormat.streamKey(EcKeys.agree(candidate.privateKey, ephemeral), header, candidate.recipient)
 
     /** Reads up to [length] bytes at [position]; returns -1 at the end. */
@@ -470,7 +517,7 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
 /** Small whole files sealed to the vault: written atomically, readable only when unlocked. */
 object SealedBlob {
     /** One writer at a time for each file: two at once would write over each other's copy. */
-    fun write(file: File, recipient: Recipient, bytes: ByteArray) = synchronized(FileLocks.of(file)) {
+    fun write(file: File, recipient: P256Recipient, bytes: ByteArray) = synchronized(FileLocks.of(file)) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
         try {
