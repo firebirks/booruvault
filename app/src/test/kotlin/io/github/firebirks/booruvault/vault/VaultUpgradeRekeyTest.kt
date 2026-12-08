@@ -270,6 +270,9 @@ class VaultUpgradeRekeyTest {
         val id = v.ids[1]
         val meta = File(v.root, "meta/$id")
         damage(meta)
+        // Saved long ago: the item keeps its place in the list, not the time of the re-sealing.
+        val savedAt = 1_600_000_000_000L
+        assertTrue(meta.setLastModified(savedAt))
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(v.root, v.vault)
@@ -278,6 +281,7 @@ class VaultUpgradeRekeyTest {
         val item = json.decodeFromString(VaultItem.serializer(), reads(meta, v.vault.keys!!).decodeToString())
         assertEquals(id, item.id)
         assertEquals(3_000L, item.size)
+        assertEquals(savedAt, item.addedAt)
         assertEquals(0, deleted.get())
         withTimeout(10_000) { v.store!!.items.first { list -> list.any { it.id == id } } }
         v.vault.lock()

@@ -392,7 +392,8 @@ class VaultStore(
         awaitLoaded()
         if (manager.keys !== keys) return MetaRepair.CHANGED
         val listed = item(id)
-        val item = listed ?: when (val read = readMedia(id, keys)) {
+        // Dated as the meta file was, which nothing re-sealed: the media's time is the re-sealing's.
+        val item = listed ?: when (val read = readMedia(id, keys, snapshot.lastModified)) {
             is MediaRead.Item -> read.item
             MediaRead.Unknown -> return MetaRepair.CHANGED
             MediaRead.Unreadable -> {
@@ -443,21 +444,22 @@ class VaultStore(
 
     /**
      * The least of an item that [id]'s media tells, when it reads with [keys]: its size, its kind
-     * from its first bytes, its time, and whether a thumbnail is there.
+     * from its first bytes, and whether a thumbnail is there; dated [addedAt], or the media's own
+     * time when that is not known.
      */
-    private fun readMedia(id: String, keys: VaultKeys): MediaRead {
+    private fun readMedia(id: String, keys: VaultKeys, addedAt: Long): MediaRead {
         val media = File(mediaDir, id)
         if (!media.exists()) return MediaRead.Unreadable
         return try {
             SealedFile(media, keys).use { sealed ->
-                val head = ByteArray(minOf(sealed.size, 16L).toInt())
+                val head = ByteArray(minOf(sealed.size, SNIFF_BYTES.toLong()).toInt())
                 if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return MediaRead.Unreadable
                 val (mime, extension) = sniff(head)
                 head.fill(0)
                 MediaRead.Item(
                     VaultItem(
                         id = id,
-                        addedAt = media.lastModified(),
+                        addedAt = addedAt.takeIf { it > 0 } ?: media.lastModified(),
                         fileName = "$id.$extension",
                         mimeType = mime,
                         size = sealed.size,
@@ -510,25 +512,52 @@ class VaultStore(
 
     private fun VaultItem.postKey(): String? = if (sourceId != null && postId != null) "$sourceId/$postId" else null
 
-    /** The MIME type and extension of a file whose first bytes are [head]: the formats the vault takes in, else a generic one. */
-    private fun sniff(head: ByteArray): Pair<String, String> {
-        fun at(offset: Int, vararg bytes: Int) = head.size >= offset + bytes.size && bytes.indices.all { head[offset + it] == bytes[it].toByte() }
-        return when {
-            at(0, 0xff, 0xd8, 0xff) -> "image/jpeg" to "jpg"
-            at(0, 0x89, 0x50, 0x4e, 0x47) -> "image/png" to "png"
-            at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif" to "gif"
-            at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp" to "webp"
-            at(0, 0x1a, 0x45, 0xdf, 0xa3) -> "video/webm" to "webm"
-            at(4, 0x66, 0x74, 0x79, 0x70) -> "video/mp4" to "mp4"
-            else -> "application/octet-stream" to "bin"
-        }
-    }
 
     companion object {
         /** The most one media file may hold; a download or import past it is dropped. */
         const val MAX_MEDIA_BYTES = 2L shl 30
 
         internal val ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+        /** How much of a media file [sniff] looks at: an ISO-BMFF file's brands lie within it. */
+        internal const val SNIFF_BYTES = 32
+
+        private val AVIF_BRANDS = setOf("avif", "avis")
+        private val HEIF_BRANDS = setOf("heic", "heix", "heim", "heis", "mif1", "msf1")
+
+        /**
+         * The MIME type and extension of a file whose first bytes are [head]: the formats the vault
+         * takes in, else a generic one. An ISO-BMFF file is told by its brands: the major one, and
+         * for a generic HEIF one the compatible brands that follow, as far as [head] reaches.
+         */
+        internal fun sniff(head: ByteArray): Pair<String, String> {
+            fun at(offset: Int, vararg bytes: Int) = head.size >= offset + bytes.size && bytes.indices.all { head[offset + it] == bytes[it].toByte() }
+            fun brand(offset: Int) = String(head, offset, 4, Charsets.ISO_8859_1)
+            return when {
+                at(0, 0xff, 0xd8, 0xff) -> "image/jpeg" to "jpg"
+                at(0, 0x89, 0x50, 0x4e, 0x47) -> "image/png" to "png"
+                at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif" to "gif"
+                at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp" to "webp"
+                at(0, 0x1a, 0x45, 0xdf, 0xa3) -> "video/webm" to "webm"
+                at(0, 0x50, 0x4b, 0x03, 0x04) -> "application/zip" to "zip"
+                at(4, 0x66, 0x74, 0x79, 0x70) && head.size >= 12 -> {
+                    val major = brand(8)
+                    // The box's own length bounds its compatible brands, which follow the minor version.
+                    val boxLength = ((head[0].toInt() and 0xff) shl 24) or ((head[1].toInt() and 0xff) shl 16) or
+                        ((head[2].toInt() and 0xff) shl 8) or (head[3].toInt() and 0xff)
+                    val end = if (boxLength in 16..head.size) boxLength else head.size
+                    val compatible = (16..end - 4 step 4).map(::brand)
+                    when {
+                        major in AVIF_BRANDS -> "image/avif" to "avif"
+                        major in HEIF_BRANDS -> if (compatible.any { it in AVIF_BRANDS }) "image/avif" to "avif" else "image/heic" to "heic"
+                        major == "qt  " -> "video/quicktime" to "mov"
+                        else -> "video/mp4" to "mp4"
+                    }
+                }
+                at(0, 0x42, 0x4d) -> "image/bmp" to "bmp"
+                else -> "application/octet-stream" to "bin"
+            }
+        }
     }
 }
 

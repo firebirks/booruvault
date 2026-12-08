@@ -13,7 +13,8 @@ import java.util.Objects
  */
 internal class FileSnapshot private constructor(
     private val identity: Any?,
-    private val lastModified: Long,
+    /** The file's time when it was looked at. */
+    val lastModified: Long,
     /** The file's length when it was looked at. */
     val length: Long,
 ) {
