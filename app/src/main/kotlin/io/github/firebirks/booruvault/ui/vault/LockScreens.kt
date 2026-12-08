@@ -157,9 +157,10 @@ fun UnlockScreen(title: String, subtitle: String) {
                 error = headerMismatch
                 return@launch
             } catch (_: KdfMemoryException) {
-                // The key could not be derived for want of memory: said, not thrown.
+                // The key could not be derived for want of memory: said, not thrown. Only a version 1
+                // vault has an update to finish; any other unlock just failed.
                 working = false
-                error = noMemory
+                error = if (vault.needsUpgrade.value) noMemory else unlockFailed
                 return@launch
             }
             working = false
@@ -313,7 +314,8 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.upgrade_password_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(if (writeFailed) R.string.upgrade_failed else R.string.upgrade_password_text))
+                // Said once: by the field after a try in this dialog, here when it was the unlock's.
+                Text(stringResource(if (writeFailed && error != failed) R.string.upgrade_failed else R.string.upgrade_password_text))
                 PasswordField(
                     value = password,
                     onValueChange = {
