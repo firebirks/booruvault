@@ -229,7 +229,10 @@ class UpgradeNoticeTest {
         // The lock lands while the read is still to be made: the keys it uses are wiped.
         vault.lock()
         proceed.complete(Unit)
-        // Whatever the stale read did must not have made the settings ready, nor set the file aside.
+        // An edit queues behind the stale read, which holds the repository's mutex until it is done:
+        // once the edit is answered, whatever the read did has been done. It must not have made the
+        // settings ready (the edit is refused), nor set the file aside.
+        settings.setPageSize(5)
         assertFalse(settings.ready.value)
 
         assertTrue(vault.unlock("pw-123456".toCharArray()))

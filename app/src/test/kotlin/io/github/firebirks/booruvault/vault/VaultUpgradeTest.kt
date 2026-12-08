@@ -24,6 +24,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
 
 class VaultUpgradeTest {
@@ -204,9 +205,12 @@ class VaultUpgradeTest {
         assertTrue(vault.unlockWithBiometric(fingerprint(vault, legacy)))
         slow = true
         val upgrade = async(Dispatchers.Default) { vault.upgrade("pw".toCharArray()) }
-        assertTrue(deriving.await(10, TimeUnit.SECONDS))
-        vault.lock()
-        gate.complete(Unit)
+        try {
+            assertTrue(deriving.await(10, TimeUnit.SECONDS))
+            vault.lock()
+        } finally {
+            gate.complete(Unit)
+        }
         assertEquals(UpgradeResult.UPGRADED, withTimeout(10_000) { upgrade.await() })
         assertEquals(VaultState.Locked, vault.state.value)
         assertEquals(2, header(root).version)
@@ -228,6 +232,37 @@ class VaultUpgradeTest {
         vault.lock()
         assertFalse(vault.unlock("pw".toCharArray()))
         assertTrue(vault.unlock("new pw".toCharArray()))
+    }
+
+    @Test
+    fun aFingerprintTurnedOnAgainAfterTheUpgradeOpensTheVault() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf, biometric = true)
+        val vault = VaultManager(root, json)
+        assertTrue(vault.unlock("pw".toCharArray()))
+        assertFalse(vault.biometric.value)
+        val config = File(root, "config.bin")
+        SealedBlob.write(config, vault.recipient!!, byteArrayOf(8, 9))
+
+        // A new Keystore key stands in as a plain AES key; the copy it seals is of the hybrid key.
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        vault.enableBiometric(Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) })
+        assertTrue(vault.biometric.value)
+        assertEquals(2, header(root).version)
+        assertEquals(true, header(root).biometricWrapped != null)
+        vault.lock()
+
+        val reopened = VaultManager(root, json)
+        assertTrue(reopened.biometric.value)
+        assertFalse(reopened.needsUpgrade.value)
+        val fingerprint = Cipher.getInstance("AES/GCM/NoPadding")
+            .apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, reopened.biometricIv)) }
+        assertTrue(reopened.unlockWithBiometric(fingerprint))
+        val keys = reopened.keys
+        assertTrue(keys is HybridKeys)
+        assertTrue(keys!!.retired.single() is P256Keys)
+        assertArrayEquals(byteArrayOf(8, 9), SealedBlob.read(config, keys))
+        assertNull(reopened.upgradeNotice.value)
     }
 
     @Test

@@ -16,6 +16,7 @@ import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -43,6 +44,7 @@ import java.io.File
 import java.io.IOException
 import java.security.NoSuchAlgorithmException
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -201,17 +203,32 @@ class VaultUpgradeRekeyTest {
     @Test
     fun aDamagedP256FileIsDeletedBeforeThePairsAreDroppedAndCounted() = runBlocking {
         val root = tmp.newFolder()
+        lateinit var thumb: File
         val retiredWhenDeleted = CompletableDeferred<Int>()
-        val v = Legacy(root, afterEndStep = { step ->
-            if (step == EndStep.DAMAGED_DELETED) retiredWhenDeleted.complete(header(root).retired.size)
-        })
-        val thumb = File(root, "thumbs/${v.ids[1]}")
+        val goneAtTheStep = CompletableDeferred<Boolean>()
+        val goneWhenCounted = CompletableDeferred<Boolean>()
+        val v = Legacy(
+            root,
+            onDamagedDeleted = {
+                goneWhenCounted.complete(!thumb.exists())
+                deleted.addAndGet(it)
+            },
+            afterEndStep = { step ->
+                if (step == EndStep.DAMAGED_DELETED) {
+                    goneAtTheStep.complete(!thumb.exists())
+                    retiredWhenDeleted.complete(header(root).retired.size)
+                }
+            },
+        )
+        thumb = File(root, "thumbs/${v.ids[1]}")
         damage(thumb)
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(root, v.vault)
 
         assertEquals("the P-256 pair is still held when the damaged file goes", 1, withTimeout(5_000) { retiredWhenDeleted.await() })
+        assertTrue("the damaged file is gone when the step ends", withTimeout(5_000) { goneAtTheStep.await() })
+        assertTrue("the damaged file is gone when the count is reported", withTimeout(5_000) { goneWhenCounted.await() })
         assertFalse(thumb.exists())
         assertEquals(1, deleted.get())
         assertTrue(header(root).retired.isEmpty())
@@ -553,11 +570,57 @@ class VaultUpgradeRekeyTest {
         assertEquals(RekeyKind.UPGRADE, midway.kind)
         v.vault.lock()
         assertEquals(RetiredKey.P256, header(v.root).retired.single().kind)
+        // The lock only paused the run: not a file is lost, and some are still in version 2, as sealed to the P-256 pair.
+        v.contents.keys.forEach { assertTrue(it.path, it.exists()) }
+        assertTrue(v.contents.keys.any { SealedFormat.versionOf(it) == SealedFormat.P256_VERSION })
+        assertEquals(2, header(v.root).version)
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(v.root, v.vault)
         v.assertAllResealed()
         assertEquals(0, deleted.get())
+    }
+
+    @Test
+    fun aPasswordChangeDuringTheUpgradeKeepsBothPairsAndTheRunStaysTheUpgrade() = runBlocking {
+        val root = tmp.newFolder()
+        // The upgrade's header is written and the vault locked before any file is re-sealed.
+        val v = Legacy(root, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { it.cancel() })
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        assertEquals(listOf(RetiredKey.P256), header(root).retired.map { it.kind })
+        val retiredP256 = header(root).retired.single().publicKey
+
+        // The vault is open mid-upgrade, its run not begun: the password changes now.
+        assertTrue(v.vault.changePassword("pw".toCharArray(), "new pw".toCharArray()))
+
+        // The pair this vault had is retired under the new one, ahead of the P-256 pair the upgrade left.
+        val after = header(root)
+        assertEquals(listOf(RetiredKey.HYBRID, RetiredKey.P256), after.retired.map { it.kind })
+        assertEquals(retiredP256, after.retired[1].publicKey)
+        assertEquals(2, v.vault.keys!!.retired.size)
+        assertTrue(v.vault.upgradeResealing.value)
+
+        // The run begins, over both pairs: the upgrade's, whatever the password change retired meanwhile.
+        val kinds = CopyOnWriteArrayList<RekeyKind>()
+        val rekeyer = VaultRekeyer(root, v.vault, scope, onDamagedDeleted = { deleted.addAndGet(it) })
+        val watching = scope.launch(start = CoroutineStart.UNDISPATCHED) { rekeyer.progress.collect { if (it != null) kinds.add(it.kind) } }
+        awaitDone(root, v.vault)
+        watching.cancel()
+        assertTrue(header(root).retired.isEmpty())
+        assertTrue(kinds.isNotEmpty())
+        assertTrue("the run is the upgrade's, not a password change's: $kinds", kinds.all { it == RekeyKind.UPGRADE })
+        // No file is left sealed to a P-256 pair, and each holds what it did, under the new password's keys.
+        val keys = v.vault.keys!!
+        assertTrue(keys.retired.isEmpty())
+        for ((file, data) in v.contents) {
+            assertEquals(file.path, SealedFormat.VERSION, SealedFormat.versionOf(file))
+            assertArrayEquals(file.path, data, reads(file, keys))
+        }
+        sealedFiles(root).forEach { assertEquals(it.path, SealedFormat.VERSION, SealedFormat.versionOf(it)) }
+        assertEquals(0, deleted.get())
+        v.vault.lock()
+        assertFalse(v.vault.unlock("pw".toCharArray()))
+        assertTrue(v.vault.unlock("new pw".toCharArray()))
     }
 
     @Test
