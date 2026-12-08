@@ -308,7 +308,8 @@ class VaultTest {
 
         // An old copy of the header with the old password opens, but reads nothing.
         val stale = tmp.newFolder()
-        root.copyRecursively(stale)
+        // Only the sealed files: the index beside them may be mid-write, and is not what this reads.
+        File(root, "media").copyRecursively(File(stale, "media"))
         File(stale, "vault.json").writeBytes(oldHeader)
         val staleVault = VaultManager(stale, json)
         assertTrue(staleVault.unlock("first".toCharArray()))
