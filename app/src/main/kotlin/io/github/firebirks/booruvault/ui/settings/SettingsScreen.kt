@@ -99,6 +99,7 @@ import io.github.firebirks.booruvault.ui.vault.MIN_PASSWORD
 import io.github.firebirks.booruvault.ui.vault.enrollBiometric
 import io.github.firebirks.booruvault.vault.BiometricKey
 import io.github.firebirks.booruvault.util.Problem
+import io.github.firebirks.booruvault.vault.RekeyKind
 import io.github.firebirks.booruvault.vault.VaultHeaderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -339,7 +340,7 @@ private fun VaultSettings() {
     val rekey by container.rekeyer.progress.collectAsStateWithLifecycle()
     rekey?.let { progress ->
         ListItem(
-            headlineContent = { Text(stringResource(if (progress.rekeying) R.string.rekey_title else R.string.repad_title)) },
+            headlineContent = { Text(stringResource(if (progress.kind != RekeyKind.FORMAT) R.string.rekey_title else R.string.repad_title)) },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(pluralStringResource(R.plurals.rekey_progress, progress.total, progress.done, progress.total))
