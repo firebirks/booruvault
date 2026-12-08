@@ -57,6 +57,11 @@ class HybridTest {
     }
 
     @Test
+    fun isPairRefusesTheNegatedEcPoint() {
+        assertFalse(HybridKem.isPair(a.privateKey, HybridPublicKey.of(EcKeysTest.negated(a.publicKey.ec), a.publicKey.kem)))
+    }
+
+    @Test
     fun aBoxOpensWithItsKeyOnly() {
         val box = HybridBox.seal(a.publicKey, "secret".toByteArray(), "aad".toByteArray())
         assertArrayEquals("secret".toByteArray(), HybridBox.open(a.privateKey, a.publicKey, box, "aad".toByteArray()))

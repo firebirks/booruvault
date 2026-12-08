@@ -9,7 +9,11 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.GeneralSecurityException
+import java.security.KeyFactory
 import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
 
 class EcKeysTest {
     private val p384 = EcKeys.generate(EcCurve.P384).public.encoded
@@ -85,6 +89,36 @@ class EcKeysTest {
             val b = EcKeys.generate(curve)
             assertTrue(EcKeys.isPair(a.private, a.public as ECPublicKey))
             assertFalse(EcKeys.isPair(a.private, b.public as ECPublicKey))
+        }
+    }
+
+    @Test
+    fun isPairRefusesTheNegatedPublicPointOnBothCurves() {
+        for (curve in EcCurve.values()) {
+            val a = EcKeys.generate(curve)
+            val public = a.public as ECPublicKey
+            // -Q shares Q's x-coordinate, which is all an ECDH secret is made of.
+            assertTrue(EcKeys.isPair(a.private, public))
+            assertFalse(EcKeys.isPair(a.private, negated(public)))
+        }
+    }
+
+    @Test
+    fun isPairStillAcceptsWhatThePlatformDecodes() {
+        for (curve in EcCurve.values()) {
+            val a = EcKeys.generate(curve)
+            val private = EcKeys.privateKey(a.private.encoded, curve)
+            val public = EcKeys.publicKey(a.public.encoded, curve)
+            assertTrue(EcKeys.isPair(private, public))
+        }
+    }
+
+    companion object {
+        /** The point -Q of [key], on the same curve: (x, p - y). */
+        fun negated(key: ECPublicKey): ECPublicKey {
+            val p = (key.params.curve.field as ECFieldFp).p
+            val point = ECPoint(key.w.affineX, p - key.w.affineY)
+            return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, key.params)) as ECPublicKey
         }
     }
 }

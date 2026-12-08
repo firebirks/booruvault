@@ -50,15 +50,19 @@ object MlKem {
         }
     }
 
-    /** Calls [checkPublicKey] first. */
+    /**
+     * Calls [checkPublicKey] first. The secret returned is the one copy the app holds, for the
+     * caller to wipe; BouncyCastle's own is destroyed here.
+     */
     fun encapsulate(publicKey: ByteArray): Encapsulation {
         checkPublicKey(publicKey)
         val generated = MLKEMGenerator(secureRandom)
             .generateEncapsulated(MLKEMPublicKeyParameters(parameters, publicKey))
         try {
-            return Encapsulation(generated.encapsulation.copyOf(), generated.secret.copyOf())
+            // Each call of getSecret() makes a fresh copy: taken once.
+            return Encapsulation(generated.encapsulation, generated.secret)
         } finally {
-            generated.secret.fill(0)
+            generated.destroy()
         }
     }
 

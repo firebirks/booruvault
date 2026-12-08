@@ -130,15 +130,20 @@ object HybridKem {
         return MessageDigest.isEqual(derived, publicKey.kem)
     }
 
-    /** ikm = ECDH-P384 secret (48) || ML-KEM secret (32); the caller wipes it. */
+    /**
+     * ikm = ECDH-P384 secret (48) || ML-KEM secret (32); the caller wipes it. The ephemeral key is
+     * held to the strict encoding a reader asks for: what is written must read back.
+     */
     fun encapsulate(recipient: HybridPublicKey): Encapsulated {
         val ephemeral = EcKeys.generate(EcCurve.P384)
+        val ephemeralKey = ephemeral.public.encoded ?: throw GeneralSecurityException("EC key has no encoding")
+        EcKeys.publicKey(ephemeralKey, EcCurve.P384)
         val ecdh = EcKeys.agree(ephemeral.private, recipient.ec)
         var secret: ByteArray? = null
         try {
             val encapsulation = MlKem.encapsulate(recipient.kem)
             secret = encapsulation.secret
-            return Encapsulated(ephemeral.public.encoded, encapsulation.ciphertext, ecdh + secret)
+            return Encapsulated(ephemeralKey, encapsulation.ciphertext, ecdh + secret)
         } finally {
             ecdh.fill(0)
             secret?.fill(0)

@@ -1,5 +1,7 @@
 package io.github.firebirks.booruvault.vault.crypto
 
+import org.bouncycastle.crypto.ec.CustomNamedCurves
+import org.bouncycastle.math.ec.FixedPointCombMultiplier
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.GeneralSecurityException
@@ -7,7 +9,6 @@ import java.security.InvalidKeyException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
-import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.SecureRandom
@@ -54,29 +55,39 @@ object Secrets {
 
 /** RFC 5869 HKDF with HMAC-SHA256. */
 object Hkdf {
+    /** Every block of output the app holds on the way, the pseudorandom key among them, is wiped. */
     fun derive(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         require(length in 1..255 * 32)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(if (salt.isEmpty()) ByteArray(32) else salt, "HmacSHA256"))
         val prk = mac.doFinal(ikm)
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
         val out = ByteArray(length)
         var block = ByteArray(0)
-        var pos = 0
-        var counter = 1
-        while (pos < length) {
-            mac.update(block)
-            mac.update(info)
-            mac.update(counter.toByte())
-            block = mac.doFinal()
-            val n = minOf(block.size, length - pos)
-            System.arraycopy(block, 0, out, pos, n)
-            pos += n
-            counter++
+        try {
+            mac.init(SecretKeySpec(prk, "HmacSHA256"))
+            var pos = 0
+            var counter = 1
+            while (pos < length) {
+                mac.update(block)
+                mac.update(info)
+                mac.update(counter.toByte())
+                val next = mac.doFinal()
+                // T(n - 1) is the key's material too: wiped before it is let go.
+                block.fill(0)
+                block = next
+                val n = minOf(block.size, length - pos)
+                System.arraycopy(block, 0, out, pos, n)
+                pos += n
+                counter++
+            }
+            return out
+        } catch (e: Throwable) {
+            out.fill(0)
+            throw e
+        } finally {
+            prk.fill(0)
+            block.fill(0)
         }
-        prk.fill(0)
-        block.fill(0)
-        return out
     }
 }
 
@@ -93,13 +104,29 @@ object Aead {
         return nonce + cipher.doFinal(plaintext)
     }
 
-    /** Throws [GeneralSecurityException] when the key is wrong or the data was altered. */
+    /**
+     * Throws [GeneralSecurityException] when the key is wrong or the data was altered. The
+     * plaintext is written into an array the app owns: a provider that decrypts into one of its
+     * own and returns a copy would leave the plaintext, a private key, where nothing wipes it.
+     */
     fun open(key: ByteArray, blob: ByteArray, aad: ByteArray): ByteArray {
         if (blob.size < NONCE + 16) throw GeneralSecurityException("ciphertext too short")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, blob, 0, NONCE))
         cipher.updateAAD(aad)
-        return cipher.doFinal(blob, NONCE, blob.size - NONCE)
+        val out = ByteArray(cipher.getOutputSize(blob.size - NONCE))
+        val n = try {
+            cipher.doFinal(blob, NONCE, blob.size - NONCE, out, 0)
+        } catch (e: Throwable) {
+            out.fill(0)
+            throw e
+        }
+        if (n == out.size) return out
+        return try {
+            out.copyOf(n)
+        } finally {
+            out.fill(0)
+        }
     }
 }
 
@@ -194,18 +221,23 @@ object EcKeys {
         }
 
     /**
-     * Whether [publicKey] is [privateKey]'s, without reaching into either: ECDH with a throwaway
-     * pair on [publicKey]'s own curve agrees from both sides only when the two belong together.
+     * Whether [publicKey] is exactly [privateKey]'s: the point s·G, computed from the private
+     * scalar s with BouncyCastle's fixed-point multiplier on the same named curve, is [publicKey]'s
+     * point, both coordinates. An ECDH check would not do: it sees only x, which -Q shares with Q.
+     * The scalar is read from the key as a [java.math.BigInteger], which cannot be wiped.
      */
     fun isPair(privateKey: PrivateKey, publicKey: ECPublicKey): Boolean {
         val curve = EcCurve.values().firstOrNull { sameCurve(publicKey.params, it.params) } ?: return false
-        val probe = generate(curve)
-        val fromPrivate = agree(privateKey, probe.public)
-        val fromPublic = agree(probe.private, publicKey)
-        val same = MessageDigest.isEqual(fromPrivate, fromPublic)
-        fromPrivate.fill(0)
-        fromPublic.fill(0)
-        return same
+        val ec = privateKey as? ECPrivateKey ?: return false
+        if (!sameCurve(ec.params, curve.params)) return false
+        val domain = CustomNamedCurves.getByName(curve.jcaName) ?: return false
+        val s = ec.s ?: return false
+        if (s.signum() <= 0 || s >= domain.n) return false
+        val point = FixedPointCombMultiplier().multiply(domain.g, s).normalize()
+        if (point.isInfinity) return false
+        val x = point.affineXCoord.toBigInteger()
+        val y = point.affineYCoord.toBigInteger()
+        return x == publicKey.w.affineX && y == publicKey.w.affineY
     }
 
     private fun decodePublic(x509: ByteArray, curve: EcCurve): ECPublicKey {
