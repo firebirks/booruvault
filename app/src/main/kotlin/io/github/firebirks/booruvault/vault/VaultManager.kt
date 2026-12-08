@@ -33,7 +33,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.BufferUnderflowException
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
+import java.security.spec.InvalidKeySpecException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 
 /**
@@ -113,9 +117,10 @@ sealed interface VaultState {
     data object Locked : VaultState
 
     /**
-     * Open with [keys]. [missingRetired] counts the retired pairs the header lists that [keys]
-     * do not hold, their boxes damaged or their keys refused: while one is missing, nothing sealed
-     * to it is known to be lost, and nothing may be deleted or dropped on its account.
+     * Open with [keys]. [missingRetired] counts the retired pairs the header lists that could not
+     * be read for a reason that may pass, a provider short of an algorithm for one: while one is
+     * missing, nothing sealed to it is known to be lost, and nothing may be deleted or dropped on
+     * its account. A retired entry proven damaged is not missing: see [VaultManager.openKeys].
      */
     class Unlocked(val keys: VaultKeys, val missingRetired: Int = 0) : VaultState
 }
@@ -140,6 +145,8 @@ class VaultManager(
     private val json: Json,
     /** Turns a password into the key that wraps the private key: Argon2id, slow by design. */
     private val derive: (CharArray, KdfParams) -> ByteArray = Kdf::derive,
+    /** Called before each retired entry is opened; tests throw from it, for a failure that may pass. */
+    private val openingRetired: (RetiredKey) -> Unit = {},
     /**
      * Called once a header written by an upgrade or a password change has dropped the biometric
      * copy of the key: the Keystore key that wrapped it opens nothing the vault uses any more, and
@@ -240,10 +247,10 @@ class VaultManager(
     }
 
     /**
-     * The retired pairs the header lists that the open vault does not hold (see
-     * [VaultState.Unlocked.missingRetired]); 0 while locked. [VaultRekeyer] deletes nothing and
-     * drops nothing while one is missing, and the upgrade and a password change refuse to write a
-     * header without it.
+     * The retired pairs the header lists that the open vault does not hold for a reason that may
+     * pass (see [VaultState.Unlocked.missingRetired]); 0 while locked. [VaultRekeyer] deletes
+     * nothing and drops nothing while one is missing, and the upgrade and a password change refuse
+     * to write a header without it.
      */
     val missingRetired: StateFlow<Int> = _missingRetired.asStateFlow()
 
@@ -374,10 +381,10 @@ class VaultManager(
      * kept boxed to the new public key until [VaultRekeyer] has re-sealed everything. The
      * biometric copy, which held the old key, is dropped; the user can enrol again.
      *
-     * Throws [VaultHeaderException], with nothing changed, when a retired pair the header lists
-     * does not open: the new header would not hold it, and the files sealed to it would be lost
-     * with it. Throws [KdfMemoryException] when either password cannot be turned into a key for
-     * want of memory.
+     * A retired entry proven damaged is left out of the new header. Throws [VaultHeaderException],
+     * with nothing changed, when one could not be read for a reason that may pass: the new header
+     * would not hold it, and the files sealed to it would be lost with it. Throws
+     * [KdfMemoryException] when either password cannot be turned into a key for want of memory.
      */
     suspend fun changePassword(old: CharArray, new: CharArray): Boolean = mutex.withLock {
         withContext(Dispatchers.Default) {
@@ -399,7 +406,7 @@ class VaultManager(
             }
             val (updated, opened) = try {
                 // Refused before the second, slow, key derivation.
-                requireAllRetired(current, oldKeys)
+                requireAllRetired(oldKeys)
                 val kdf = Kdf.newParams()
                 val kek = deriveWithin(new, kdf)
                 try {
@@ -410,7 +417,7 @@ class VaultManager(
             } catch (e: Throwable) {
                 Secrets.wipe(new)
                 // Nothing was written: the keys the old password made go to no one.
-                oldKeys.destroyPrivateKeys()
+                oldKeys.keys.destroyPrivateKeys()
                 throw e
             }
             publishHeader(updated)
@@ -427,7 +434,8 @@ class VaultManager(
     /**
      * For a vault open on P-256 keys, a fingerprint's doing: the same upgrade a password entry does,
      * done in place. [password] is wiped. [UpgradeResult.WRONG_PASSWORD] and [UpgradeResult.FAILED]
-     * leave the vault as it was, FAILED also when a retired pair the header lists does not open;
+     * leave the vault as it was, FAILED also when a retired entry could not be read for a reason
+     * that may pass;
      * a vault locked meanwhile stays locked, with the header upgraded. Throws [KdfMemoryException],
      * the vault left as it was, when the password cannot be turned into a key for want of memory.
      */
@@ -442,11 +450,11 @@ class VaultManager(
                 try {
                     val secret = unwrap(current, kek) ?: return@withContext UpgradeResult.WRONG_PASSWORD
                     // The keys the password makes, not the open ones: the vault may have locked meanwhile.
-                    val p256 = openKeys(current, secret) as P256Keys
+                    val p256 = openKeys(current, secret)
                     val (updated, upgraded) = try {
                         writeUpgrade(current, kek, p256)
                     } catch (_: Exception) {
-                        p256.destroyPrivateKeys()
+                        p256.keys.destroyPrivateKeys()
                         _upgradeWriteFailed.value = true
                         return@withContext UpgradeResult.FAILED
                     }
@@ -468,20 +476,22 @@ class VaultManager(
 
     /**
      * The version 2 header that replaces [current], and the hybrid keys it holds, with the pair
-     * [old] and the ones retired under it boxed to the new key, current first. The private key is
-     * wrapped under [kek], the KDF is [kdf] (kept, unless a password change makes new ones), and
-     * the biometric copy is dropped. Every retirement, an upgrade's or a password change's, is
-     * built here. Nothing is written; the new private key is wiped if this throws. Throws
-     * [VaultHeaderException] when [old], opened from [current], lacks a retired pair [current]
-     * lists: a header without it would lose its key for good.
+     * [old] opened and the ones retired under it boxed to the new key, current first. The private
+     * key is wrapped under [kek], the KDF is [kdf] (kept, unless a password change makes new ones),
+     * and the biometric copy is dropped. Every retirement, an upgrade's or a password change's, is
+     * built here. A retired entry proven damaged is left out, for good: it never yields a pair.
+     * Nothing is written; the new private key is wiped if this throws. Throws
+     * [VaultHeaderException] when a retired entry of [current] could not be read for a reason that
+     * may pass: a header without it would lose its key for good.
      */
     private fun upgradeHeader(
         current: VaultHeader,
         kek: ByteArray,
-        old: VaultKeys,
+        opened: Opened,
         kdf: KdfParams = current.kdf,
     ): Pair<VaultHeader, HybridKeys> {
-        requireAllRetired(current, old)
+        requireAllRetired(opened)
+        val old = opened.keys
         val pair = HybridKem.generate()
         try {
             val retiredKeys = listOf(old.withRetired(emptyList())) + old.retired
@@ -505,7 +515,7 @@ class VaultManager(
     private fun writeUpgrade(
         current: VaultHeader,
         kek: ByteArray,
-        old: VaultKeys,
+        old: Opened,
         kdf: KdfParams = current.kdf,
     ): Pair<VaultHeader, HybridKeys> {
         val built = upgradeHeader(current, kek, old, kdf)
@@ -519,9 +529,9 @@ class VaultManager(
         return built
     }
 
-    /** Throws [VaultHeaderException] when [keys], opened from [current], lack a retired pair it lists. */
-    private fun requireAllRetired(current: VaultHeader, keys: VaultKeys) {
-        if (keys.retired.size < current.retired.size) throw VaultHeaderException("a retired key the vault header lists does not open")
+    /** Throws [VaultHeaderException] when a retired entry of the header [opened] came from could not be read for now. */
+    private fun requireAllRetired(opened: Opened) {
+        if (opened.unknown > 0) throw VaultHeaderException("a retired key the vault header lists could not be read")
     }
 
     /**
@@ -568,65 +578,97 @@ class VaultManager(
         return RetiredKey(keys.recipient.encoded.toBase64(), boxed.toBase64(), kind)
     }
 
-    /** [keys] together with the retired pairs of [current] that they can recover. */
-    private fun withRetired(current: VaultHeader, keys: VaultKeys): VaultKeys {
-        if (current.retired.isEmpty()) return keys
-        val retired = when (keys) {
-            is P256Keys -> current.retired.mapNotNull { retiredV1(it, keys) }
-            is HybridKeys -> current.retired.mapNotNull { retiredV2(it, keys) }
-        }
-        return keys.withRetired(retired)
+    /**
+     * The keys a header and its password open, with the retired pairs recovered; [unknown] counts
+     * the retired entries that could not be read for a reason that may pass.
+     */
+    private class Opened(val keys: VaultKeys, val unknown: Int)
+
+    /** What a retired entry of the header came to, once the vault's own key had opened. */
+    private sealed interface Retired {
+        class Recovered(val keys: VaultKeys) : Retired
+
+        /**
+         * Proven damaged: with the right key, its box fails authentication or does not parse, or
+         * what it holds is not a key of its kind, or not the pair of its public key. It can never
+         * yield its pair: it is dropped with the next header written.
+         */
+        data object Damaged : Retired
+
+        /** Failed in a way that may pass, a provider short of an algorithm for one: missing. */
+        data object Unknown : Retired
     }
 
-    /**
-     * The pair [entry] holds, or null when it does not open or is not a pair: missing, which the
-     * vault counts (see [VaultState.Unlocked.missingRetired]) rather than takes for gone.
-     */
-    private fun retiredV1(entry: RetiredKey, keys: P256Keys): P256Keys? {
-        val pkcs8 = try {
-            EciesBox.open(keys, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V1)
-        } catch (_: GeneralSecurityException) {
-            return null
-        } catch (_: IllegalArgumentException) {
-            return null
+    /** [keys] together with the retired pairs of [current] that they can recover, and how many could not be read for now. */
+    private fun withRetired(current: VaultHeader, keys: VaultKeys): Opened {
+        if (current.retired.isEmpty()) return Opened(keys, 0)
+        val judged = when (keys) {
+            is P256Keys -> current.retired.map { retiredV1(it, keys) }
+            is HybridKeys -> current.retired.map { retiredV2(it, keys) }
         }
-        return try {
+        val recovered = judged.filterIsInstance<Retired.Recovered>().map { it.keys }
+        return Opened(keys.withRetired(recovered), judged.count { it == Retired.Unknown })
+    }
+
+    /** The pair [entry] of a version 1 header holds, under the vault's P-256 [keys]; see [Retired]. */
+    private fun retiredV1(entry: RetiredKey, keys: P256Keys): Retired = judgingRetired {
+        openingRetired(entry)
+        val pkcs8 = EciesBox.open(keys, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V1)
+        try {
             val pair = P256Keys(P256Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
-            pair.takeIf { EcKeys.isPair(it.privateKey, it.recipient.key) }
-        } catch (_: GeneralSecurityException) {
-            null
+            if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged
         } finally {
             pkcs8.fill(0)
         }
     }
 
     /** As [retiredV1], for a version 2 header, whose entries are of either kind. */
-    private fun retiredV2(entry: RetiredKey, keys: HybridKeys): VaultKeys? {
-        val plain = try {
-            HybridBox.open(keys.privateKey, keys.recipient.key, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V2)
-        } catch (_: GeneralSecurityException) {
-            return null
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        val publicKey = entry.publicKey.fromBase64()
-        return try {
+    private fun retiredV2(entry: RetiredKey, keys: HybridKeys): Retired = judgingRetired {
+        openingRetired(entry)
+        val plain = HybridBox.open(keys.privateKey, keys.recipient.key, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V2)
+        try {
+            val publicKey = entry.publicKey.fromBase64()
             when (entry.kind) {
                 RetiredKey.P256 -> {
                     val pair = P256Keys(P256Recipient.fromEncoded(publicKey), EcKeys.privateKey(plain, EcCurve.P256))
-                    pair.takeIf { EcKeys.isPair(it.privateKey, it.recipient.key) }
+                    if (EcKeys.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged
                 }
                 RetiredKey.HYBRID -> {
-                    val pair = HybridKeys(HybridRecipient.fromEncoded(publicKey), HybridPrivateKey.decode(plain))
-                    if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) pair else null.also { pair.privateKey.wipe() }
+                    val privateKey = HybridPrivateKey.decode(plain)
+                    try {
+                        val pair = HybridKeys(HybridRecipient.fromEncoded(publicKey), privateKey)
+                        if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) Retired.Recovered(pair) else Retired.Damaged.also { privateKey.wipe() }
+                    } catch (e: Throwable) {
+                        privateKey.wipe()
+                        throw e
+                    }
                 }
-                else -> null
+                else -> Retired.Damaged
             }
-        } catch (_: GeneralSecurityException) {
-            null
         } finally {
             plain.fill(0)
         }
+    }
+
+    /** [open]'s verdict on a retired entry, or one drawn from what it threw; see [provenDamage]. */
+    private inline fun judgingRetired(open: () -> Retired): Retired = try {
+        open()
+    } catch (e: Exception) {
+        if (provenDamage(e)) Retired.Damaged else Retired.Unknown
+    }
+
+    /**
+     * Whether [e], met opening a retired entry once the vault's own key has opened, is the entry's
+     * own doing, which no later try mends: a box that fails authentication, bytes that do not
+     * parse, a key in it that does not decode or is refused. The format's own checks throw a plain
+     * [GeneralSecurityException], with no cause or a parse failure as one. A provider short of an
+     * algorithm, or any other runtime failure, is not proof.
+     */
+    private fun provenDamage(e: Throwable): Boolean = when (e) {
+        is BadPaddingException, is InvalidKeyException, is InvalidKeySpecException -> true
+        is IllegalArgumentException, is BufferUnderflowException -> true
+        is GeneralSecurityException -> e.javaClass == GeneralSecurityException::class.java && e.cause.let { it == null || provenDamage(it) }
+        else -> false
     }
 
     /**
@@ -772,11 +814,12 @@ class VaultManager(
 
     /**
      * The keys that [secret], a private key's encoding (wiped here), and the header's public key
-     * make, with the retired pairs they recover; a retired pair that does not open is left out,
-     * and counted as missing by the caller. Throws [VaultHeaderException] when the public key is
-     * not this private key's, or either does not decode as the header's version says.
+     * make, with the retired pairs they recover. A retired entry proven damaged ([Retired.Damaged])
+     * is left out for good; one that could not be read for a reason that may pass is left out and
+     * counted in [Opened.unknown]: missing. Throws [VaultHeaderException] when the public key is not
+     * this private key's, or either does not decode as the header's version says.
      */
-    private fun openKeys(current: VaultHeader, secret: ByteArray): VaultKeys {
+    private fun openKeys(current: VaultHeader, secret: ByteArray): Opened {
         val keys: VaultKeys = try {
             if (current.version == 1) {
                 val privateKey = try {
@@ -827,16 +870,16 @@ class VaultManager(
      * [VaultHeaderException] when the header's public key is not this private key's.
      */
     private fun finishUnlock(current: VaultHeader, secret: ByteArray, locksBefore: Int, kek: ByteArray? = null) {
-        var keys = openKeys(current, secret)
-        var missing = current.retired.size - keys.retired.size
+        val found = openKeys(current, secret)
+        var keys = found.keys
+        var missing = found.unknown
         var upgradeFailed = false
         // A password entry on a version 1 vault upgrades it. Should that fail, the header not written
-        // or a retired pair it lists not opened, the vault opens on its P-256 keys, the header on
-        // disk as it was, to be upgraded at the next entry.
-        val p256 = keys as? P256Keys
-        if (kek != null && p256 != null) {
+        // or a retired entry it lists not read for now, the vault opens on its P-256 keys, the header
+        // on disk as it was, to be upgraded at the next entry.
+        if (kek != null && keys is P256Keys) {
             try {
-                val (updated, upgraded) = writeUpgrade(current, kek, p256)
+                val (updated, upgraded) = writeUpgrade(current, kek, found)
                 publishHeader(updated)
                 _upgradeNotice.value = UpgradeNotice(current.biometricWrapped != null)
                 keys = upgraded

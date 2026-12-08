@@ -11,6 +11,7 @@ import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.fromBase64
 import io.github.firebirks.booruvault.vault.crypto.toBase64
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.math.BigInteger
+import java.security.NoSuchAlgorithmException
 import java.security.interfaces.ECPrivateKey
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,10 +41,11 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 
 /**
- * A retired pair the header lists but that did not open at the unlock, its box damaged on storage
- * or its key refused, is missing, not gone: the files sealed to it are sound, and an older copy of
- * the header still yields its key to the password. While one is missing nothing is deleted, the
- * pairs are never dropped, and neither an upgrade nor a password change writes a header without it.
+ * A retired entry of the header that cannot be read is one of two things. Proven damaged, its box
+ * failing its own check or holding no pair of its key, with the vault's own key at hand, it can
+ * never yield its pair: it is dropped, and the files only it read are given up as damaged, after
+ * five tries, as any. Failed in a way that may pass, it is missing: nothing is deleted, nothing
+ * dropped, no header is written without it, and the next unlock tries again.
  */
 class MissingRetiredKeyTest {
     @get:Rule
@@ -76,16 +79,25 @@ class MissingRetiredKeyTest {
         return box.toBase64()
     }
 
-    /** The header the upgrade wrote, with the box of retired entry [index] damaged; the vault locked. */
-    private suspend fun upgradedWithDamagedEntry(root: File, index: Int): VaultHeader {
+    /** A vault opened with this hook fails to read the retired entries of [entries] as a provider short of an algorithm would. */
+    private fun unreadable(vararg entries: RetiredKey): (RetiredKey) -> Unit {
+        val keys = entries.map { it.publicKey }.toSet()
+        return { if (it.publicKey in keys) throw NoSuchAlgorithmException("a provider short of an algorithm") }
+    }
+
+    /** The header the upgrade wrote at the first password entry; the vault locked. */
+    private suspend fun upgraded(root: File): VaultHeader {
         val first = VaultManager(root, json)
         assertTrue(first.unlock("pw".toCharArray()))
         first.lock()
-        val upgraded = header(root)
-        assertEquals(2, upgraded.version)
-        val entries = upgraded.retired.toMutableList()
+        return header(root).also { assertEquals(2, it.version) }
+    }
+
+    /** [upgraded], with the box of retired entry [index] damaged on storage. */
+    private suspend fun upgradedWithDamagedEntry(root: File, index: Int): VaultHeader {
+        val entries = upgraded(root).retired.toMutableList()
         entries[index] = entries[index].copy(boxedPrivateKey = flipLast(entries[index].boxedPrivateKey))
-        return upgraded.copy(retired = entries).also { writeHeader(root, it) }
+        return header(root).copy(retired = entries).also { writeHeader(root, it) }
     }
 
     /** Until a run of [rekeyer] has begun and stopped again. */
@@ -94,16 +106,39 @@ class MissingRetiredKeyTest {
         rekeyer.progress.first { it == null }
     }
 
+    /** The end of it all: the retired pairs dropped, then the marker that the format pass writes last. */
+    private suspend fun awaitDone(root: File, vault: VaultManager) = withTimeout(30_000) {
+        vault.rekeyPending.first { !it }
+        while (!File(root, "format-3").exists()) delay(20)
+    }
+
+    /** A re-keyer that counts the tries of [watched], and says how many it had made when the damaged files went. */
+    private inner class Watched(root: File, vault: VaultManager, private val watched: () -> File?) {
+        val tries = AtomicInteger()
+        val triesWhenDeleted = CompletableDeferred<Int>()
+        val rekeyer = VaultRekeyer(
+            root, vault, scope,
+            onDamagedDeleted = { deleted.addAndGet(it) },
+            openSealed = { f, k ->
+                if (f == watched()) tries.incrementAndGet()
+                SealedFile(f, k)
+            },
+            afterEndStep = { if (it == EndStep.DAMAGED_DELETED) triesWhenDeleted.complete(tries.get()) },
+        )
+    }
+
+    // A failure that may pass: missing.
+
     @Test
-    fun noFileIsDeletedWhileTheOnlyRetiredPairIsMissing() = runBlocking {
+    fun noFileIsDeletedWhileTheOnlyRetiredPairCannotBeRead() = runBlocking {
         val root = tmp.newFolder()
         val made = LegacyVaults.create(root, "pw", json, fastKdf)
         val files = List(3) { n -> seal(File(root, "media/${UUID.randomUUID()}"), made.keys.recipient, Random(n).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM) }
         val config = seal(File(root, "config.bin"), made.keys.recipient, "{\"pageSize\":40}".toByteArray())
         val all = files + config
-        val damaged = upgradedWithDamagedEntry(root, 0)
+        val listed = upgraded(root)
 
-        val vault = VaultManager(root, json)
+        val vault = VaultManager(root, json, openingRetired = unreadable(listed.retired.single()))
         val rekeyer = VaultRekeyer(root, vault, scope, onDamagedDeleted = { deleted.addAndGet(it) })
         assertTrue(vault.unlock("pw".toCharArray()))
         assertTrue(vault.keys!!.retired.isEmpty())
@@ -113,30 +148,36 @@ class MissingRetiredKeyTest {
         all.forEach { assertTrue(it.path, it.exists()) }
         assertEquals(0, deleted.get())
         assertEquals(1, vault.missingRetired.value)
-        assertTrue("the missing pair holds the run back", rekeyer.held.value >= 1)
-        assertEquals(damaged, header(root))
+        assertEquals(listed, header(root))
         assertTrue(vault.rekeyPending.value)
         assertFalse(File(root, "format-3").exists())
-        // Each is sound: the P-256 key, which an older header still yields to the password, reads it.
         all.forEach { SealedFile(it, made.keys).use { sealed -> sealed.readAll() } }
-
-        // Locked, the vault has no missing pair to tell of.
         vault.lock()
         assertEquals(0, vault.missingRetired.value)
+
+        // It reads at the next unlock, and the upgrade ends with every file kept.
+        val again = VaultManager(root, json)
+        VaultRekeyer(root, again, scope, onDamagedDeleted = { deleted.addAndGet(it) })
+        assertTrue(again.unlock("pw".toCharArray()))
+        assertEquals(0, again.missingRetired.value)
+        awaitDone(root, again)
+        all.forEach { assertEquals(it.path, SealedFormat.VERSION, SealedFormat.versionOf(it)) }
+        assertTrue(header(root).retired.isEmpty())
+        assertEquals(0, deleted.get())
     }
 
     @Test
-    fun oneOfTwoP256PairsMissingDeletesNothingAsDamagedAndDropsNeither() = runBlocking {
+    fun oneOfTwoPairsThatCannotBeReadDeletesNothingAndDropsNeither() = runBlocking {
         val root = tmp.newFolder()
         val made = LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
         val old = made.keys.retired.single() as P256Keys
         val toOld = List(2) { n -> seal(File(root, "media/${UUID.randomUUID()}"), old.recipient, Random(50 + n).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM) }
         val toCurrent = seal(File(root, "media/${UUID.randomUUID()}"), made.keys.recipient, Random(60).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM)
         // The upgrade boxes the 0.7.x current pair first, then the one its password change retired.
-        val damaged = upgradedWithDamagedEntry(root, 1)
+        val listed = upgraded(root)
         val copies = toOld.associateWith { it.readBytes() }
 
-        val vault = VaultManager(root, json)
+        val vault = VaultManager(root, json, openingRetired = unreadable(listed.retired[1]))
         val rekeyer = VaultRekeyer(root, vault, scope, onDamagedDeleted = { deleted.addAndGet(it) })
         assertTrue(vault.unlock("pw".toCharArray()))
         assertEquals(1, vault.keys!!.retired.size)
@@ -146,46 +187,41 @@ class MissingRetiredKeyTest {
         // What the pair at hand sealed is re-sealed; what the missing one sealed stays as it was.
         assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(toCurrent))
         for ((file, bytes) in copies) {
-            assertTrue(file.path, file.exists())
-            assertArrayEquals(bytes, file.readBytes())
+            assertArrayEquals(file.path, bytes, file.readBytes())
             SealedFile(file, old).use { it.readAll() }
         }
         assertEquals(0, deleted.get())
-        assertEquals(damaged.retired, header(root).retired)
+        assertEquals(listed.retired, header(root).retired)
         assertTrue(vault.rekeyPending.value)
         assertFalse(File(root, "format-3").exists())
         assertEquals(1, vault.missingRetired.value)
     }
 
     @Test
-    fun aPasswordChangeRefusesToForgetARetiredPairThatDidNotOpen() = runBlocking {
+    fun aPasswordChangeRefusesWhileARetiredKeyCannotBeRead() = runBlocking {
         val root = tmp.newFolder()
         LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
-        upgradedWithDamagedEntry(root, 1)
+        val listed = upgraded(root)
         val before = File(root, "vault.json").readBytes()
 
-        val vault = VaultManager(root, json)
+        val vault = VaultManager(root, json, openingRetired = unreadable(listed.retired[1]))
         try {
             vault.changePassword("pw".toCharArray(), "new".toCharArray())
             fail("a password change must not write a header without a pair it lists")
         } catch (_: VaultHeaderException) {
         }
         assertArrayEquals(before, File(root, "vault.json").readBytes())
-        assertEquals(2, header(root).retired.size)
-        // The old password still opens it, as before.
         assertTrue(vault.unlock("pw".toCharArray()))
         assertEquals(1, vault.missingRetired.value)
     }
 
     @Test
-    fun anUpgradeWithAMissingRetiredPairOpensTheVaultOnItsVersion1Keys() = runBlocking {
+    fun anUpgradeWhileARetiredKeyCannotBeReadOpensTheVaultOnItsVersion1Keys() = runBlocking {
         val root = tmp.newFolder()
         LegacyVaults.create(root, "pw", json, fastKdf, retired = 1, biometric = true)
-        val v1 = header(root)
-        writeHeader(root, v1.copy(retired = listOf(v1.retired.single().let { it.copy(boxedPrivateKey = flipLast(it.boxedPrivateKey)) })))
         val before = File(root, "vault.json").readBytes()
 
-        val vault = VaultManager(root, json)
+        val vault = VaultManager(root, json, openingRetired = unreadable(header(root).retired.single()))
         assertTrue(vault.unlock("pw".toCharArray()))
         assertTrue(vault.keys is P256Keys)
         assertEquals(1, vault.missingRetired.value)
@@ -198,8 +234,81 @@ class MissingRetiredKeyTest {
         assertTrue(vault.keys is P256Keys)
     }
 
+    // Proven damage: dropped.
+
     @Test
-    fun aRetiredKeyWhoseScalarIsZeroIsMissingNotACrash() = runBlocking {
+    fun aRetiredKeyWhoseBoxFailsItsCheckIsDroppedAndOnlyWhatItSealedGoes() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val old = made.keys.retired.single() as P256Keys
+        val toOld = List(2) { n -> seal(File(root, "media/${UUID.randomUUID()}"), old.recipient, Random(50 + n).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM) }
+        val toCurrent = seal(File(root, "media/${UUID.randomUUID()}"), made.keys.recipient, Random(60).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM)
+        upgradedWithDamagedEntry(root, 1)
+
+        val vault = VaultManager(root, json)
+        val watched = Watched(root, vault) { toOld[0] }
+        assertTrue(vault.unlock("pw".toCharArray()))
+        assertEquals(1, vault.keys!!.retired.size)
+        assertEquals("proven damage is not missing", 0, vault.missingRetired.value)
+        awaitDone(root, vault)
+
+        toOld.forEach { assertFalse(it.path, it.exists()) }
+        assertEquals(2, deleted.get())
+        assertTrue("given up after five tries, not at first look", withTimeout(5_000) { watched.triesWhenDeleted.await() } >= 5)
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(toCurrent))
+        assertArrayEquals(Random(60).nextBytes(2_000), SealedFile(toCurrent, vault.keys!!).use { it.readAll() })
+        assertTrue(header(root).retired.isEmpty())
+    }
+
+    @Test
+    fun aVersion1VaultWithADamagedRetiredKeyIsUpgradedAndEndsWithNoP256Left() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val old = made.keys.retired.single() as P256Keys
+        val toOld = List(2) { n -> seal(File(root, "media/${UUID.randomUUID()}"), old.recipient, Random(70 + n).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM) }
+        val toCurrent = seal(File(root, "media/${UUID.randomUUID()}"), made.keys.recipient, Random(80).nextBytes(2_000), SealedFormat.MEDIA_QUANTUM)
+        val config = seal(File(root, "config.bin"), made.keys.recipient, "{\"pageSize\":40}".toByteArray())
+        val v1 = header(root)
+        writeHeader(root, v1.copy(retired = listOf(v1.retired.single().let { it.copy(boxedPrivateKey = flipLast(it.boxedPrivateKey)) })))
+
+        val vault = VaultManager(root, json)
+        val watched = Watched(root, vault) { toOld[0] }
+        assertTrue(vault.unlock("pw".toCharArray()))
+        // Upgraded at once: the damaged entry is left out, the 0.7.x pair retired.
+        assertFalse(vault.needsUpgrade.value)
+        assertFalse(vault.upgradeWriteFailed.value)
+        assertEquals(0, vault.missingRetired.value)
+        assertEquals(listOf(RetiredKey.P256), header(root).retired.map { it.kind })
+        assertFalse(header(root).retired.any { it.publicKey == v1.retired.single().publicKey })
+        awaitDone(root, vault)
+
+        toOld.forEach { assertFalse(it.path, it.exists()) }
+        assertEquals(2, deleted.get())
+        assertTrue("given up after five tries, not at first look", withTimeout(5_000) { watched.triesWhenDeleted.await() } >= 5)
+        for (file in listOf(toCurrent, config)) assertEquals(file.path, SealedFormat.VERSION, SealedFormat.versionOf(file))
+        assertArrayEquals(Random(80).nextBytes(2_000), SealedFile(toCurrent, vault.keys!!).use { it.readAll() })
+        assertTrue(header(root).retired.isEmpty())
+        assertEquals(2, header(root).version)
+    }
+
+    @Test
+    fun aPasswordChangeDropsARetiredKeyWhoseBoxFailsItsCheck() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val damaged = upgradedWithDamagedEntry(root, 1)
+
+        val vault = VaultManager(root, json)
+        assertTrue(vault.changePassword("pw".toCharArray(), "new".toCharArray()))
+        val after = header(root)
+        // The hybrid pair the upgrade made, and the P-256 pair that still opens.
+        assertEquals(listOf(RetiredKey.HYBRID, RetiredKey.P256), after.retired.map { it.kind })
+        assertEquals(damaged.retired[0].publicKey, after.retired[1].publicKey)
+        assertFalse(after.retired.any { it.publicKey == damaged.retired[1].publicKey })
+        assertEquals(0, vault.missingRetired.value)
+    }
+
+    @Test
+    fun aRetiredKeyWhoseScalarIsZeroIsDroppedNotACrash() = runBlocking {
         val root = tmp.newFolder()
         val made = LegacyVaults.create(root, "pw", json, fastKdf)
         // A version 1 header whose retired entry boxes a P-256 PKCS#8 holding the scalar 0.
@@ -212,8 +321,9 @@ class MissingRetiredKeyTest {
 
         val vault = VaultManager(root, json)
         assertTrue(vault.unlock("pw".toCharArray()))
-        assertEquals(1, vault.missingRetired.value)
-        assertTrue(vault.needsUpgrade.value)
+        assertEquals(0, vault.missingRetired.value)
+        assertFalse(vault.needsUpgrade.value)
+        assertEquals(listOf(made.keys.recipient.encoded.toBase64()), header(root).retired.map { it.publicKey })
     }
 
     /** [key]'s PKCS#8 encoding with its scalar replaced by [s]. */

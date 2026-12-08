@@ -83,10 +83,11 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  *   could not be read now, or that does not begin as a sealed file, is never deleted. After a
  *   password change, one set aside as `.corrupt` is deleted, if unchanged since it was judged and
  *   no retired pair is missing: an old copy of the header could still read some of it.
- * - While a retired pair the header lists is missing, the run re-seals what the pairs at hand
- *   read, and counts each missing pair in [held]. Once settled it stops there, deleting nothing
- *   and dropping nothing, and the next unlock tries again: what the missing pair sealed may be
- *   sound, and an older copy of the header still yields its key to the password.
+ * - While a retired pair the header lists is missing, could not be read for a reason that may
+ *   pass, the run re-seals what the pairs at hand read. Once settled it stops there, deleting
+ *   nothing and dropping nothing, and the next unlock tries again: what the missing pair sealed
+ *   may be sound. A retired entry proven damaged is not missing: the files only it read fail
+ *   under every pair at hand, are given up like any damaged file, and the end goes on.
  *
  * Once two full passes in a row, each begun with no write in flight, find every file current or
  * given up, and no write is in flight still, the run ends, in this order:
