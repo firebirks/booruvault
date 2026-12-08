@@ -16,6 +16,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECFieldFp
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
+import java.security.spec.ECPublicKeySpec
 import java.security.spec.ECPoint
 import java.security.spec.EllipticCurve
 import java.security.spec.PKCS8EncodedKeySpec
@@ -169,7 +170,8 @@ object EcKeys {
     fun publicKey(x509: ByteArray, curve: EcCurve): ECPublicKey {
         if (x509.size != curve.spkiBytes) throw InvalidKeyException("unexpected public key length")
         val key = decodePublic(x509, curve)
-        if (!key.encoded.contentEquals(x509)) throw InvalidKeyException("public key is not canonical")
+        val canonical = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(key.w, curve.params)).encoded
+        if (!canonical.contentEquals(x509)) throw InvalidKeyException("public key is not canonical")
         return key
     }
 
@@ -196,7 +198,8 @@ object EcKeys {
      * pair on [publicKey]'s own curve agrees from both sides only when the two belong together.
      */
     fun isPair(privateKey: PrivateKey, publicKey: ECPublicKey): Boolean {
-        val probe = KeyPairGenerator.getInstance("EC").apply { initialize(publicKey.params, secureRandom) }.generateKeyPair()
+        val curve = EcCurve.values().firstOrNull { sameCurve(publicKey.params, it.params) } ?: return false
+        val probe = generate(curve)
         val fromPrivate = agree(privateKey, probe.public)
         val fromPublic = agree(probe.private, publicKey)
         val same = MessageDigest.isEqual(fromPrivate, fromPublic)

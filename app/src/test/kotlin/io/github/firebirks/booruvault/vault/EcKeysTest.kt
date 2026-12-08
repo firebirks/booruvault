@@ -49,6 +49,14 @@ class EcKeysTest {
     }
 
     @Test
+    fun aNonCanonicalEncodingOfAValidPointIsRefused() {
+        var key = p384
+        while (key[119].toInt() and 1 != 0) key = EcKeys.generate(EcCurve.P384).public.encoded
+        val padded = key.copyOf().also { it[22] = 1 } // BIT STRING unused-bits byte
+        assertThrows(GeneralSecurityException::class.java) { EcKeys.publicKey(padded, EcCurve.P384) }
+    }
+
+    @Test
     fun aPointOffTheCurveIsRefused() {
         assertThrows(GeneralSecurityException::class.java) { EcKeys.publicKey(flipLast(p384), EcCurve.P384) }
         assertThrows(GeneralSecurityException::class.java) { EcKeys.legacyP256PublicKey(flipLast(p256)) }
