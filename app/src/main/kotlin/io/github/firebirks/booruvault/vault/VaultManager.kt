@@ -207,12 +207,17 @@ class VaultManager(
             } finally {
                 Secrets.wipe(password)
             }
+            val wrapped = try {
+                wrapHybrid(kek, pair.privateKey)
+            } finally {
+                kek.fill(0)
+            }
             val created = VaultHeader(
                 version = VaultHeader.CURRENT,
                 createdAt = System.currentTimeMillis(),
                 kdf = kdf,
                 publicKey = pair.publicKey.encoded.toBase64(),
-                wrappedPrivateKey = wrapHybrid(kek, pair.privateKey).toBase64(),
+                wrappedPrivateKey = wrapped.toBase64(),
             )
             root.mkdirs()
             writeHeader(created)
@@ -373,6 +378,8 @@ class VaultManager(
         }
         val pair = try {
             P256Keys(P256Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
+        } catch (_: GeneralSecurityException) {
+            return null
         } finally {
             pkcs8.fill(0)
         }
@@ -400,6 +407,8 @@ class VaultManager(
                 }
                 else -> null
             }
+        } catch (_: GeneralSecurityException) {
+            null
         } finally {
             plain.fill(0)
         }
@@ -547,7 +556,12 @@ class VaultManager(
             }
             HybridKeys(recipient, privateKey)
         }
-        return withRetired(current, keys)
+        return try {
+            withRetired(current, keys)
+        } catch (e: Throwable) {
+            keys.destroyPrivateKeys()
+            throw e
+        }
     }
 
     private fun recipientOf(header: VaultHeader): Recipient =
@@ -579,8 +593,13 @@ class VaultManager(
         }
         // Everything the unlock will decode, decoded now: a field that is not what it says is a damaged header.
         recipientOf(read)
-        if (read.version != 1 && read.retired.any { it.kind != RetiredKey.P256 && it.kind != RetiredKey.HYBRID }) {
-            throw VaultHeaderException("vault header holds a retired key of an unknown kind")
+        read.retired.forEach {
+            // In a version 1 header every entry is P-256, whatever its kind says.
+            when (if (read.version == 1) RetiredKey.P256 else it.kind) {
+                RetiredKey.P256 -> P256Recipient.fromEncoded(it.publicKey.fromBase64())
+                RetiredKey.HYBRID -> HybridRecipient.fromEncoded(it.publicKey.fromBase64())
+                else -> throw VaultHeaderException("vault header holds a retired key of an unknown kind")
+            }
         }
         read.wrappedPrivateKey.fromBase64()
         read.biometricWrapped?.fromBase64()

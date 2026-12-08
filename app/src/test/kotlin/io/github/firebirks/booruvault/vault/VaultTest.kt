@@ -186,6 +186,22 @@ class VaultTest {
     }
 
     @Test
+    fun aRetiredKeyWhoseKindDoesNotFitItsPublicKeyMakesTheHeaderDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        assertTrue(vault.changePassword("pw".toCharArray(), "pw2".toCharArray()))
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        val flipped = header.copy(retired = header.retired.map { it.copy(kind = "p256") })
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), flipped))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+        val longer = header.copy(retired = header.retired.map { it.copy(publicKey = (it.publicKey.fromBase64() + 0.toByte()).toBase64()) })
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), longer))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+    }
+
+    @Test
     fun aPasswordChangeRetiresAHybridPairAsHybrid() = runBlocking {
         val root = tmp.newFolder()
         val vault = VaultManager(root, json)
