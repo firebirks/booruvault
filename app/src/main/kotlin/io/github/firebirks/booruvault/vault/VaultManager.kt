@@ -6,6 +6,12 @@ import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.EciesBox
 import io.github.firebirks.booruvault.vault.crypto.FileLocks
+import io.github.firebirks.booruvault.vault.crypto.HybridBox
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridPrivateKey
+import io.github.firebirks.booruvault.vault.crypto.HybridPublicKey
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.Kdf
 import io.github.firebirks.booruvault.vault.crypto.KdfParams
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
@@ -29,26 +35,52 @@ import java.io.File
 import java.security.GeneralSecurityException
 import javax.crypto.Cipher
 
-/** The vault's only clear-text file: how to turn the password into the private key. */
+/**
+ * The vault's only clear-text file: how to turn the password into the private key.
+ *
+ * Version 1, written by 0.7.x, holds a P-256 pair: [publicKey] is its X.509 encoding and the
+ * wrapped private key is its PKCS#8 encoding under the v1 password label. Version 2 holds a hybrid
+ * P-384 + ML-KEM-1024 pair: [publicKey] is the hybrid public key's encoding and the wrapped
+ * private key is `HybridPrivateKey.encode()` under the v2 password label. A header without a
+ * `version` field is a version 1 one.
+ */
 @Serializable
 data class VaultHeader(
     val version: Int = 1,
     val createdAt: Long,
     val kdf: KdfParams,
-    /** X.509 P-256 public key; everything in the vault is sealed to it. */
+    /** The key everything in the vault is sealed to, encoded as the version says. */
     val publicKey: String,
-    /** PKCS#8 private key, AES-GCM under the Argon2id key. */
+    /** The private key, AES-GCM under the Argon2id key, encoded as the version says. */
     val wrappedPrivateKey: String,
     /** The same private key under a biometric-gated Keystore key, when enabled. */
     val biometricWrapped: String? = null,
     val biometricIv: String? = null,
     /** Pairs replaced by a password change whose files are still being re-sealed. */
     val retired: List<RetiredKey> = emptyList(),
-)
+) {
+    companion object {
+        /** The version this app writes. */
+        const val CURRENT = 2
+    }
+}
 
-/** A replaced key pair: its private key is boxed to the current public key, so any unlock recovers it. */
+/**
+ * A replaced key pair: its private key is boxed to the current public key, so any unlock recovers it.
+ *
+ * In a version 1 header every entry is a P-256 pair (public key X.509, private key PKCS#8, boxed
+ * with ECIES under the retired v1 label), whatever [kind] says. In a version 2 header [kind] says
+ * what the pair is: [publicKey] is the old recipient's encoding, and [boxedPrivateKey] is a
+ * hybrid box to the current public key of the old private key's PKCS#8 (`p256`) or
+ * `HybridPrivateKey.encode()` (`hybrid`).
+ */
 @Serializable
-data class RetiredKey(val publicKey: String, val boxedPrivateKey: String)
+data class RetiredKey(val publicKey: String, val boxedPrivateKey: String, val kind: String = P256) {
+    companion object {
+        const val P256 = "p256"
+        const val HYBRID = "hybrid"
+    }
+}
 
 /** The header does not hold together: altered, damaged, or not this app's to read. */
 class VaultHeaderException(message: String = "vault header public key does not match the private key") : GeneralSecurityException(message)
@@ -125,7 +157,7 @@ class VaultManager(
 
     /** The sealing key, or null before a vault exists. */
     val recipient: Recipient?
-        get() = header?.let { P256Recipient.fromEncoded(it.publicKey.fromBase64()) }
+        get() = header?.let(::recipientOf)
 
     @PublishedApi
     internal val sealingWrites = java.util.concurrent.atomic.AtomicInteger()
@@ -169,29 +201,23 @@ class VaultManager(
     suspend fun create(password: CharArray, kdf: KdfParams = Kdf.newParams()) = mutex.withLock {
         withContext(Dispatchers.Default) {
             check(header == null && !headerFile.exists()) { "vault already exists" }
-            val pair = EcKeys.generate(EcCurve.P256)
-            val pkcs8 = pair.private.encoded
+            val pair = HybridKem.generate()
             val kek = try {
                 derive(password, kdf)
             } finally {
                 Secrets.wipe(password)
             }
-            val wrapped = try {
-                Aead.seal(kek, pkcs8, PASSWORD_AAD)
-            } finally {
-                kek.fill(0)
-                pkcs8.fill(0)
-            }
             val created = VaultHeader(
+                version = VaultHeader.CURRENT,
                 createdAt = System.currentTimeMillis(),
                 kdf = kdf,
-                publicKey = pair.public.encoded.toBase64(),
-                wrappedPrivateKey = wrapped.toBase64(),
+                publicKey = pair.publicKey.encoded.toBase64(),
+                wrappedPrivateKey = wrapHybrid(kek, pair.privateKey).toBase64(),
             )
             root.mkdirs()
             writeHeader(created)
             header = created
-            _state.value = VaultState.Unlocked(P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private))
+            _state.value = VaultState.Unlocked(HybridKeys(HybridRecipient(pair.publicKey), pair.privateKey))
         }
     }
 
@@ -200,8 +226,13 @@ class VaultManager(
         withContext(Dispatchers.Default) {
             val current = header ?: return@withContext false.also { Secrets.wipe(password) }
             val locksBefore = synchronized(gate) { locks }
-            val pkcs8 = unwrapWithPassword(current, password) ?: return@withContext false
-            finishUnlock(current, pkcs8, locksBefore)
+            val kek = deriveKek(current, password)
+            try {
+                val secret = unwrap(current, kek) ?: return@withContext false
+                finishUnlock(current, secret, locksBefore)
+            } finally {
+                kek.fill(0)
+            }
             true
         }
     }
@@ -232,33 +263,36 @@ class VaultManager(
                 Secrets.wipe(old)
                 Secrets.wipe(new)
             }
-            val oldPkcs8 = unwrapWithPassword(current, old) ?: return@withContext false.also { Secrets.wipe(new) }
             val oldKeys = try {
-                withRetired(current, P256Keys(P256Recipient.fromEncoded(current.publicKey.fromBase64()), EcKeys.privateKey(oldPkcs8, EcCurve.P256)))
-            } finally {
-                oldPkcs8.fill(0)
+                val oldKek = deriveKek(current, old)
+                try {
+                    val secret = unwrap(current, oldKek) ?: return@withContext false.also { Secrets.wipe(new) }
+                    openKeys(current, secret)
+                } finally {
+                    oldKek.fill(0)
+                }
+            } catch (e: Throwable) {
+                Secrets.wipe(new)
+                throw e
             }
-            if (!EcKeys.isPair(oldKeys.privateKey, oldKeys.recipient.key)) throw VaultHeaderException()
-            val pair = EcKeys.generate(EcCurve.P256)
-            val recipient = P256Recipient.fromEncoded(pair.public.encoded)
+            val pair = HybridKem.generate()
             val kdf = Kdf.newParams()
             val kek = try {
                 Kdf.derive(new, kdf)
             } finally {
                 Secrets.wipe(new)
             }
-            val pkcs8 = pair.private.encoded
             val wrapped = try {
-                Aead.seal(kek, pkcs8, PASSWORD_AAD)
+                wrapHybrid(kek, pair.privateKey)
             } finally {
                 kek.fill(0)
-                pkcs8.fill(0)
             }
             val retiredKeys = listOf(oldKeys.withRetired(emptyList())) + oldKeys.retired
-            val retired = retiredKeys.filterIsInstance<P256Keys>().map { boxRetired(recipient, it) }
+            val retired = retiredKeys.map { boxRetired(pair.publicKey, it) }
             val updated = current.copy(
+                version = VaultHeader.CURRENT,
                 kdf = kdf,
-                publicKey = pair.public.encoded.toBase64(),
+                publicKey = pair.publicKey.encoded.toBase64(),
                 wrappedPrivateKey = wrapped.toBase64(),
                 biometricWrapped = null,
                 biometricIv = null,
@@ -268,7 +302,7 @@ class VaultManager(
             header = updated
             _biometric.value = false
             _rekeyPending.value = true
-            val opened = VaultState.Unlocked(P256Keys(recipient, pair.private, retiredKeys))
+            val opened = VaultState.Unlocked(HybridKeys(HybridRecipient(pair.publicKey), pair.privateKey, retiredKeys))
             // Locked meanwhile: the new keys go to no one.
             if (_state.replaceKeys { opened } == null) opened.keys.destroyPrivateKeys()
             true
@@ -294,48 +328,95 @@ class VaultManager(
         }
     }
 
-    private fun boxRetired(recipient: P256Recipient, keys: P256Keys): RetiredKey {
-        val pkcs8 = keys.privateKey.encoded
-        val boxed = try {
-            EciesBox.seal(recipient, pkcs8, RETIRED_AAD)
+    /** AES-GCM of the hybrid private key's encoding under [kek]; the encoding is wiped. */
+    private fun wrapHybrid(kek: ByteArray, privateKey: HybridPrivateKey): ByteArray {
+        val encoded = privateKey.encode()
+        return try {
+            Aead.seal(kek, encoded, PASSWORD_AAD_V2)
         } finally {
-            pkcs8.fill(0)
+            encoded.fill(0)
         }
-        return RetiredKey(keys.recipient.encoded.toBase64(), boxed.toBase64())
+    }
+
+    /** [keys], of either kind, boxed to the hybrid key [recipient], with its kind recorded. */
+    private fun boxRetired(recipient: HybridPublicKey, keys: VaultKeys): RetiredKey {
+        val (plain, kind) = when (keys) {
+            is P256Keys -> keys.privateKey.encoded to RetiredKey.P256
+            is HybridKeys -> keys.privateKey.encode() to RetiredKey.HYBRID
+        }
+        val boxed = try {
+            HybridBox.seal(recipient, plain, RETIRED_AAD_V2)
+        } finally {
+            plain.fill(0)
+        }
+        return RetiredKey(keys.recipient.encoded.toBase64(), boxed.toBase64(), kind)
     }
 
     /** [keys] together with the retired pairs of [current] that they can recover. */
-    private fun withRetired(current: VaultHeader, keys: P256Keys): P256Keys {
+    private fun withRetired(current: VaultHeader, keys: VaultKeys): VaultKeys {
         if (current.retired.isEmpty()) return keys
-        val retired = current.retired.mapNotNull { entry ->
-            val pkcs8 = try {
-                EciesBox.open(keys, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD)
-            } catch (_: GeneralSecurityException) {
-                // A damaged entry: its files are unreadable either way.
-                return@mapNotNull null
-            } catch (_: IllegalArgumentException) {
-                return@mapNotNull null
-            }
-            val pair = try {
-                P256Keys(P256Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
-            } finally {
-                pkcs8.fill(0)
-            }
-            pair.takeIf { EcKeys.isPair(it.privateKey, it.recipient.key) }
+        val retired = when (keys) {
+            is P256Keys -> current.retired.mapNotNull { retiredV1(it, keys) }
+            is HybridKeys -> current.retired.mapNotNull { retiredV2(it, keys) }
         }
-        return P256Keys(keys.recipient, keys.privateKey, retired)
+        return keys.withRetired(retired)
+    }
+
+    private fun retiredV1(entry: RetiredKey, keys: P256Keys): P256Keys? {
+        val pkcs8 = try {
+            EciesBox.open(keys, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V1)
+        } catch (_: GeneralSecurityException) {
+            // A damaged entry: its files are unreadable either way.
+            return null
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val pair = try {
+            P256Keys(P256Recipient.fromEncoded(entry.publicKey.fromBase64()), EcKeys.privateKey(pkcs8, EcCurve.P256))
+        } finally {
+            pkcs8.fill(0)
+        }
+        return pair.takeIf { EcKeys.isPair(it.privateKey, it.recipient.key) }
+    }
+
+    private fun retiredV2(entry: RetiredKey, keys: HybridKeys): VaultKeys? {
+        val plain = try {
+            HybridBox.open(keys.privateKey, keys.recipient.key, entry.boxedPrivateKey.fromBase64(), RETIRED_AAD_V2)
+        } catch (_: GeneralSecurityException) {
+            return null
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val publicKey = entry.publicKey.fromBase64()
+        return try {
+            when (entry.kind) {
+                RetiredKey.P256 -> {
+                    val pair = P256Keys(P256Recipient.fromEncoded(publicKey), EcKeys.privateKey(plain, EcCurve.P256))
+                    pair.takeIf { EcKeys.isPair(it.privateKey, it.recipient.key) }
+                }
+                RetiredKey.HYBRID -> {
+                    val pair = HybridKeys(HybridRecipient.fromEncoded(publicKey), HybridPrivateKey.decode(plain))
+                    if (HybridKem.isPair(pair.privateKey, pair.recipient.key)) pair else null.also { pair.privateKey.wipe() }
+                }
+                else -> null
+            }
+        } finally {
+            plain.fill(0)
+        }
     }
 
     /** Stores the private key under [cipher], an ENCRYPT_MODE cipher the user just authorised. */
     suspend fun enableBiometric(cipher: Cipher) = mutex.withLock {
         withContext(Dispatchers.Default) {
             val current = header ?: error("no vault")
-            val unlocked = keys as? P256Keys ?: error("vault locked")
-            val pkcs8 = unlocked.privateKey.encoded
+            val encoded = when (val unlocked = keys ?: error("vault locked")) {
+                is P256Keys -> unlocked.privateKey.encoded
+                is HybridKeys -> unlocked.privateKey.encode()
+            }
             val wrapped = try {
-                cipher.doFinal(pkcs8)
+                cipher.doFinal(encoded)
             } finally {
-                pkcs8.fill(0)
+                encoded.fill(0)
             }
             val updated = current.copy(biometricWrapped = wrapped.toBase64(), biometricIv = cipher.iv.toBase64())
             writeHeader(updated)
@@ -350,12 +431,12 @@ class VaultManager(
             val current = header ?: return@withContext false
             val wrapped = current.biometricWrapped?.fromBase64() ?: return@withContext false
             val locksBefore = synchronized(gate) { locks }
-            val pkcs8 = try {
+            val secret = try {
                 cipher.doFinal(wrapped)
             } catch (_: GeneralSecurityException) {
                 return@withContext false
             }
-            finishUnlock(current, pkcs8, locksBefore)
+            finishUnlock(current, secret, locksBefore)
             true
         }
     }
@@ -414,43 +495,72 @@ class VaultManager(
         }
     }
 
-    private fun unwrapWithPassword(current: VaultHeader, password: CharArray): ByteArray? {
+    /** The key that wraps the private key, from [password], which is wiped. The caller wipes the key. */
+    private fun deriveKek(current: VaultHeader, password: CharArray): ByteArray {
         // Parameters this app would not write, or that ask for more memory than the phone gives
         // the app: the header was altered, and the unlock must say so rather than end the app.
         if (!Kdf.sane(current.kdf) || !Kdf.fits(current.kdf)) {
             Secrets.wipe(password)
             throw VaultHeaderException("the vault's key derivation asks for more than this app would")
         }
-        val kek = try {
+        return try {
             derive(password, current.kdf)
         } catch (e: OutOfMemoryError) {
             throw VaultHeaderException("the vault's key derivation asks for more memory than the app has")
         } finally {
             Secrets.wipe(password)
         }
-        return try {
-            Aead.open(kek, current.wrappedPrivateKey.fromBase64(), PASSWORD_AAD)
-        } catch (_: GeneralSecurityException) {
-            null
-        } finally {
-            kek.fill(0)
-        }
     }
+
+    /** The wrapped private key's encoding, or null when [kek] does not open it. */
+    private fun unwrap(current: VaultHeader, kek: ByteArray): ByteArray? = try {
+        Aead.open(kek, current.wrappedPrivateKey.fromBase64(), if (current.version == 1) PASSWORD_AAD_V1 else PASSWORD_AAD_V2)
+    } catch (_: GeneralSecurityException) {
+        null
+    }
+
+    /**
+     * The keys that [secret], a private key's encoding (wiped here), and the header's public key
+     * make, with the retired pairs they recover. Throws [VaultHeaderException] when the public
+     * key is not this private key's.
+     */
+    private fun openKeys(current: VaultHeader, secret: ByteArray): VaultKeys {
+        val keys: VaultKeys = if (current.version == 1) {
+            val privateKey = try {
+                EcKeys.privateKey(secret, EcCurve.P256)
+            } finally {
+                secret.fill(0)
+            }
+            val recipient = P256Recipient.fromEncoded(current.publicKey.fromBase64())
+            if (!EcKeys.isPair(privateKey, recipient.key)) throw VaultHeaderException()
+            P256Keys(recipient, privateKey)
+        } else {
+            val privateKey = try {
+                HybridPrivateKey.decode(secret)
+            } finally {
+                secret.fill(0)
+            }
+            val recipient = HybridRecipient.fromEncoded(current.publicKey.fromBase64())
+            if (!HybridKem.isPair(privateKey, recipient.key)) {
+                privateKey.wipe()
+                throw VaultHeaderException()
+            }
+            HybridKeys(recipient, privateKey)
+        }
+        return withRetired(current, keys)
+    }
+
+    private fun recipientOf(header: VaultHeader): Recipient =
+        if (header.version == 1) P256Recipient.fromEncoded(header.publicKey.fromBase64())
+        else HybridRecipient.fromEncoded(header.publicKey.fromBase64())
 
     /**
      * Opens the vault with the private key, unless a lock was asked for since [locksBefore] was
      * taken: then the key is dropped and the vault stays locked, as it was to be. Throws
      * [VaultHeaderException] when the header's public key is not this private key's.
      */
-    private fun finishUnlock(current: VaultHeader, pkcs8: ByteArray, locksBefore: Int) {
-        val privateKey = try {
-            EcKeys.privateKey(pkcs8, EcCurve.P256)
-        } finally {
-            pkcs8.fill(0)
-        }
-        val recipient = P256Recipient.fromEncoded(current.publicKey.fromBase64())
-        if (!EcKeys.isPair(privateKey, recipient.key)) throw VaultHeaderException()
-        val keys = withRetired(current, P256Keys(recipient, privateKey))
+    private fun finishUnlock(current: VaultHeader, secret: ByteArray, locksBefore: Int) {
+        val keys = openKeys(current, secret)
         val opened = synchronized(gate) {
             (locks == locksBefore).also { if (it) _state.value = VaultState.Unlocked(keys) }
         }
@@ -464,9 +574,14 @@ class VaultManager(
     private fun readHeader(from: File = headerFile): VaultHeader? {
         val file = from.takeIf { it.exists() } ?: return null
         val read = json.decodeFromString(VaultHeader.serializer(), file.readText())
-        if (read.version != 1) throw VaultHeaderException("vault header version ${read.version} is not known to this app")
+        if (read.version != 1 && read.version != VaultHeader.CURRENT) {
+            throw VaultHeaderException("vault header version ${read.version} is not known to this app")
+        }
         // Everything the unlock will decode, decoded now: a field that is not what it says is a damaged header.
-        P256Recipient.fromEncoded(read.publicKey.fromBase64())
+        recipientOf(read)
+        if (read.version != 1 && read.retired.any { it.kind != RetiredKey.P256 && it.kind != RetiredKey.HYBRID }) {
+            throw VaultHeaderException("vault header holds a retired key of an unknown kind")
+        }
         read.wrappedPrivateKey.fromBase64()
         read.biometricWrapped?.fromBase64()
         read.biometricIv?.fromBase64()
@@ -491,8 +606,10 @@ class VaultManager(
         }
     }
 
-    private companion object {
-        val PASSWORD_AAD = "BooruVault private key v1".toByteArray()
-        val RETIRED_AAD = "BooruVault retired key v1".toByteArray()
+    internal companion object {
+        val PASSWORD_AAD_V1 = "BooruVault private key v1".toByteArray()
+        val PASSWORD_AAD_V2 = "BooruVault private key v2".toByteArray()
+        val RETIRED_AAD_V1 = "BooruVault retired key v1".toByteArray()
+        val RETIRED_AAD_V2 = "BooruVault retired key v2".toByteArray()
     }
 }

@@ -316,7 +316,7 @@ class VaultBackupTest {
         val whole = entries(phone.backedUp())
         assertRefused(Phone(), zipOf(whole.map { (name, data) -> name to if (name == "backup.json") """{"format":2}""".toByteArray() else data }), Problem.Code.BACKUP_NEWER)
         val header = json.decodeFromString(VaultHeader.serializer(), whole[1].second.decodeToString())
-        val later = json.encodeToString(VaultHeader.serializer(), header.copy(version = 2)).toByteArray()
+        val later = json.encodeToString(VaultHeader.serializer(), header.copy(version = VaultHeader.CURRENT + 1)).toByteArray()
         assertRefused(Phone(), zipOf(whole.map { (name, data) -> name to if (name == "vault.json") later else data }), Problem.Code.BACKUP_NEWER)
     }
 

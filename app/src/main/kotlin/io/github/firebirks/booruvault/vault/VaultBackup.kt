@@ -163,7 +163,7 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
                     entries == 1 -> {
                         if (name != HEADER) throw unreadable()
                         val bytes = zip.readSmall(context)
-                        if (decode(VaultHeader.serializer(), bytes).version > 1) throw ProblemException(Problem.Code.BACKUP_NEWER)
+                        if (decode(VaultHeader.serializer(), bytes).version > VaultHeader.CURRENT) throw ProblemException(Problem.Code.BACKUP_NEWER)
                         File(staging, HEADER).writing { writeBytes(bytes) }
                     }
                     name == END -> {
