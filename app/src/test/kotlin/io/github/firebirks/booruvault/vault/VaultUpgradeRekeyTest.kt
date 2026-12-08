@@ -2,6 +2,8 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.download.QueuePreviews
 import io.github.firebirks.booruvault.util.moveOver
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
+import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.Kdf
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -100,8 +103,9 @@ class VaultUpgradeRekeyTest {
     /**
      * A vault as 0.7.x left it: a version 1 header, two items, a download preview and the
      * settings, all sealed to its P-256 pair; the first item's media still in version 1,
-     * unpadded; [retired] P-256 pairs of a password change it had not finished. A re-keyer
-     * watches it; the vault is locked.
+     * unpadded; [retired] P-256 pairs of a password change it had not finished; with [indexed],
+     * the index listing both items. A re-keyer watches it, and with [withStore] the vault's store
+     * too; the vault is locked.
      */
     private inner class Legacy(
         val root: File = tmp.newFolder(),
@@ -112,6 +116,8 @@ class VaultUpgradeRekeyTest {
         openSealed: (File, VaultKeys) -> SealedFile = { f, k -> SealedFile(f, k) },
         afterEndStep: suspend (EndStep) -> Unit = {},
         listFolder: (File) -> Array<File>? = { it.listFiles() },
+        indexed: Boolean = false,
+        withStore: Boolean = false,
     ) {
         val made = LegacyVaults.create(root, "pw", json, fastKdf, retired = retired, biometric = biometric)
         val ids = List(2) { UUID.randomUUID().toString() }
@@ -119,16 +125,19 @@ class VaultUpgradeRekeyTest {
         /** Every file sealed here, with what it holds. */
         val contents = LinkedHashMap<File, ByteArray>()
         val vault = VaultManager(root, json)
+        val store: VaultStore? = if (withStore) VaultStore(root, vault, json, scope, indexQuietMs = 600_000, indexMaxWaitMs = 600_000) else null
         val rekeyer: VaultRekeyer
 
         init {
-            ids.forEachIndexed { n, id ->
-                val item = VaultItem(id = id, addedAt = n.toLong(), fileName = "f$n", mimeType = "image/png", size = 3_000)
+            val items = ids.mapIndexed { n, id ->
+                val item = VaultItem(id = id, addedAt = n.toLong(), fileName = "f$n", mimeType = "image/png", size = 3_000, hasThumbnail = true)
                 val version = if (n == 0) SealedFormat.OLDEST_VERSION else SealedFormat.P256_VERSION
                 seal(File(root, "media/$id"), Random(n).nextBytes(3_000), SealedFormat.MEDIA_QUANTUM, version)
                 seal(File(root, "thumbs/$id"), Random(10 + n).nextBytes(500))
                 seal(File(root, "meta/$id"), json.encodeToString(VaultItem.serializer(), item).toByteArray())
+                item
             }
+            if (indexed) seal(File(root, "index.bin"), json.encodeToString(ListSerializer(VaultItem.serializer()), items.reversed()).toByteArray())
             seal(File(root, "${QueuePreviews.DIR}/${UUID.randomUUID()}"), Random(20).nextBytes(400))
             seal(File(root, "config.bin"), "{\"pageSize\":40}".toByteArray())
             rekeyer = VaultRekeyer(
@@ -137,6 +146,7 @@ class VaultUpgradeRekeyTest {
                 openSealed = openSealed,
                 afterEndStep = afterEndStep,
                 listFolder = listFolder,
+                store = store,
             )
         }
 
@@ -195,36 +205,164 @@ class VaultUpgradeRekeyTest {
         val v = Legacy(root, afterEndStep = { step ->
             if (step == EndStep.DAMAGED_DELETED) retiredWhenDeleted.complete(header(root).retired.size)
         })
-        val meta = File(root, "meta/${v.ids[1]}")
-        damage(meta)
+        val thumb = File(root, "thumbs/${v.ids[1]}")
+        damage(thumb)
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(root, v.vault)
 
         assertEquals("the P-256 pair is still held when the damaged file goes", 1, withTimeout(5_000) { retiredWhenDeleted.await() })
-        assertFalse(meta.exists())
+        assertFalse(thumb.exists())
         assertEquals(1, deleted.get())
         assertTrue(header(root).retired.isEmpty())
-        v.assertAllResealed(except = setOf(meta))
+        v.assertAllResealed(except = setOf(thumb))
     }
 
     @Test
-    fun aDeletedDamagedMetaTakesItsItemOffTheList() = runBlocking {
-        val v = Legacy()
+    fun aDamagedMetaWhoseItemTheIndexListsIsWrittenAnewAndItsFilesStay() = runBlocking {
+        val v = Legacy(indexed = true, withStore = true)
+        val id = v.ids[1]
+        val meta = File(v.root, "meta/$id")
+        damage(meta)
+        val listed = v.contents.getValue(meta)
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        awaitDone(v.root, v.vault)
+
+        // Written anew from the index's copy of the item, sealed to the hybrid pair: no file is lost.
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(meta))
+        assertArrayEquals(json.decodeFromString(VaultItem.serializer(), listed.decodeToString()).let { json.encodeToString(VaultItem.serializer(), it) }.toByteArray(), reads(meta, v.vault.keys!!))
+        assertEquals(0, deleted.get())
+        v.assertAllResealed(except = setOf(meta))
+        v.vault.lock()
+
+        // The next start of the app: the item is listed, its media and thumbnail where they were.
+        val again = VaultManager(v.root, json)
+        val store = VaultStore(v.root, again, json, scope)
+        assertTrue(again.unlock("pw".toCharArray()))
+        withTimeout(10_000) { store.awaitLoaded() }
+        assertTrue(store.items.value.any { it.id == id })
+        assertArrayEquals(v.contents[File(v.root, "media/$id")], store.openMedia(id).use { it.readAll() })
+        assertTrue(File(v.root, "thumbs/$id").exists())
+    }
+
+    @Test
+    fun aDamagedMetaKnownNowhereIsWrittenAnewFromItsMedia() = runBlocking {
+        val v = Legacy(withStore = true)
+        val id = v.ids[1]
+        val meta = File(v.root, "meta/$id")
+        damage(meta)
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        awaitDone(v.root, v.vault)
+
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(meta))
+        val item = json.decodeFromString(VaultItem.serializer(), reads(meta, v.vault.keys!!).decodeToString())
+        assertEquals(id, item.id)
+        assertEquals(3_000L, item.size)
+        assertEquals(0, deleted.get())
+        withTimeout(10_000) { v.store!!.items.first { list -> list.any { it.id == id } } }
+        v.vault.lock()
+
+        val again = VaultManager(v.root, json)
+        val store = VaultStore(v.root, again, json, scope)
+        assertTrue(again.unlock("pw".toCharArray()))
+        withTimeout(10_000) { store.awaitLoaded() }
+        assertTrue(store.items.value.any { it.id == id })
+        assertTrue(File(v.root, "media/$id").exists())
+        assertTrue(File(v.root, "thumbs/$id").exists())
+    }
+
+    @Test
+    fun aDamagedMetaKnownNowhereWhoseMediaIsDamagedTooTakesItsItemOffTheList() = runBlocking {
+        val v = Legacy(withStore = true)
         val gone = v.ids[1]
         damage(File(v.root, "meta/$gone"))
+        damage(File(v.root, "media/$gone"))
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(v.root, v.vault)
         assertFalse(File(v.root, "meta/$gone").exists())
-        assertEquals(1, deleted.get())
+        assertFalse(File(v.root, "media/$gone").exists())
+        assertEquals(2, deleted.get())
+        v.vault.lock()
 
         // The app's list, read anew: the item without its metadata is not on it, and what is left of it goes.
-        val store = VaultStore(v.root, v.vault, json, scope, indexQuietMs = 600_000, indexMaxWaitMs = 600_000)
+        val again = VaultManager(v.root, json)
+        val store = VaultStore(v.root, again, json, scope, indexQuietMs = 600_000, indexMaxWaitMs = 600_000)
+        assertTrue(again.unlock("pw".toCharArray()))
         withTimeout(10_000) { store.awaitLoaded() }
         assertEquals(listOf(v.ids[0]), store.items.value.map { it.id })
-        assertFalse(File(v.root, "media/$gone").exists())
         assertFalse(File(v.root, "thumbs/$gone").exists())
+    }
+
+    @Test
+    fun aDamagedMetaIsNeverDeletedWithoutTheStore() = runBlocking {
+        val v = Legacy()
+        val meta = File(v.root, "meta/${v.ids[1]}")
+        damage(meta)
+        val bytes = meta.readBytes()
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        withTimeout(30_000) { v.vault.rekeyPending.first { !it } }
+        delay(1_500)
+        assertArrayEquals(bytes, meta.readBytes())
+        assertEquals(0, deleted.get())
+    }
+
+    @Test
+    fun aFileWhoseVersionCannotBeReadKeepsTheFormatMarkerUnwritten() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw-123456".toCharArray(), fastKdf)
+        vault.lock()
+        // Sealed to a P-256 pair the vault no longer lists, as one left after its pairs were dropped.
+        val stray = File(root, "media/${UUID.randomUUID()}")
+        SealedBlob.write(stray, P256Recipient.fromEncoded(EcKeys.generate(EcCurve.P256).public.encoded), Random(80).nextBytes(1_000))
+        val failing = AtomicBoolean(true)
+        val asked = CompletableDeferred<Unit>()
+        VaultRekeyer(root, vault, scope, onDamagedDeleted = { deleted.addAndGet(it) }, readVersion = { f ->
+            if (f == stray && failing.get()) {
+                asked.complete(Unit)
+                throw IOException("the storage failed the read")
+            }
+            SealedFormat.readVersion(f)
+        })
+
+        assertTrue(vault.unlock("pw-123456".toCharArray()))
+        withTimeout(10_000) { asked.await() }
+        delay(500)
+        assertFalse("a read that failed says nothing: no marker", File(root, "format-3").exists())
+        assertTrue(stray.exists())
+
+        failing.set(false)
+        vault.lock()
+        assertTrue(vault.unlock("pw-123456".toCharArray()))
+        withTimeout(10_000) { while (!File(root, "format-3").exists()) delay(20) }
+        assertFalse(stray.exists())
+        assertEquals(1, deleted.get())
+    }
+
+    @Test
+    fun aVersion3FileWhoseVersionByteFlippedIsNeverTakenForP256() = runBlocking {
+        val root = tmp.newFolder()
+        // The upgrade's header is written, the vault locked before anything is re-sealed.
+        val v = Legacy(root, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { it.cancel() })
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        v.vault.lock()
+        // A file sealed to the hybrid pair, its version byte flipped from 3 to 2 on storage.
+        val flipped = File(root, "media/${UUID.randomUUID()}")
+        SealedBlob.write(flipped, v.vault.recipient!!, Random(70).nextBytes(2_000))
+        val bytes = flipped.readBytes().also { it[SealedFormat.MAGIC.size] = SealedFormat.P256_VERSION }
+        flipped.writeBytes(bytes)
+
+        val vault = VaultManager(root, json)
+        VaultRekeyer(root, vault, scope, onDamagedDeleted = { deleted.addAndGet(it) })
+        assertTrue(vault.unlock("pw".toCharArray()))
+        awaitDone(root, vault)
+
+        assertArrayEquals("a file in the shape of version 3 is not the upgrade's to delete", bytes, flipped.readBytes())
+        assertEquals(0, deleted.get())
     }
 
     @Test
@@ -596,16 +734,18 @@ class VaultUpgradeRekeyTest {
             reports.incrementAndGet()
             throw IllegalStateException("the report failed")
         })
-        val meta = File(v.root, "meta/${v.ids[1]}")
-        damage(meta)
+        val thumb = File(v.root, "thumbs/${v.ids[1]}")
+        damage(thumb)
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
         awaitDone(v.root, v.vault)
 
         assertEquals(1, reports.get())
-        assertFalse(meta.exists())
+        assertFalse(thumb.exists())
         assertTrue(header(v.root).retired.isEmpty())
-        v.assertAllResealed(except = setOf(meta))
+        v.assertAllResealed(except = setOf(thumb))
+        // The vault keeps the count for the settings, whatever the report did.
+        assertEquals(1, v.vault.upgradeDeletedPending.value)
     }
 
     @Test

@@ -6,6 +6,8 @@ import io.github.firebirks.booruvault.util.ProblemException
 import io.github.firebirks.booruvault.vault.crypto.Kdf
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
+import io.github.firebirks.booruvault.vault.crypto.fromBase64
+import io.github.firebirks.booruvault.vault.crypto.toBase64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -357,6 +359,31 @@ class VaultBackupTest {
         assertEquals(VaultHeader.CURRENT, versionOf(new.root))
         assertEquals(ids.toSet(), new.awaitItems(2).map { it.id }.toSet())
         ids.forEachIndexed { n, id -> assertArrayEquals(Random(n).nextBytes(50_000), new.media(id)) }
+    }
+
+    @Test
+    fun aBackupWhoseHeaderHoldsAKeyThatDoesNotDecodeIsUnreadable() = runBlocking {
+        val phone = Phone()
+        phone.create()
+        val whole = entries(phone.backedUp())
+        val header = json.decodeFromString(VaultHeader.serializer(), whole[1].second.decodeToString())
+        // The last byte of the P-384 key's y: a point off the curve, in a key of the right length.
+        val key = header.publicKey.fromBase64().also { it[4 + 2 + 119] = (it[4 + 2 + 119].toInt() xor 1).toByte() }
+        val damaged = json.encodeToString(VaultHeader.serializer(), header.copy(publicKey = key.toBase64())).toByteArray()
+        assertRefused(Phone(), zipOf(whole.map { (name, data) -> name to if (name == "vault.json") damaged else data }))
+    }
+
+    @Test
+    fun aBackupHoldingAFileSealedInALaterVersionIsSaidToBeNewer() = runBlocking {
+        val phone = Phone()
+        phone.create()
+        phone.add(Random(1).nextBytes(1_000), "a.png")
+        phone.awaitItems(1)
+        val whole = entries(phone.backedUp())
+        val later = whole.map { (name, data) ->
+            name to if (name.startsWith("media/")) data.copyOf().also { it[SealedFormat.MAGIC.size] = (SealedFormat.VERSION + 1).toByte() } else data
+        }
+        assertRefused(Phone(), zipOf(later), Problem.Code.BACKUP_NEWER)
     }
 
     @Test

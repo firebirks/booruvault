@@ -39,6 +39,7 @@ import io.github.firebirks.booruvault.util.SensitiveClipboard
 import io.github.firebirks.booruvault.vault.AutoLock
 import io.github.firebirks.booruvault.vault.BackupRunner
 import io.github.firebirks.booruvault.vault.BackupService
+import io.github.firebirks.booruvault.vault.BiometricKey
 import io.github.firebirks.booruvault.vault.SystemLockAlarm
 import io.github.firebirks.booruvault.vault.VaultBackup
 import io.github.firebirks.booruvault.vault.VaultImageFetcher
@@ -89,7 +90,8 @@ class AppContainer(private val context: Context) {
     }
 
     private val vaultDir = File(context.filesDir, "vault")
-    val vault = VaultManager(vaultDir, json)
+    // The Keystore key of a biometric copy an upgrade or a password change dropped opens nothing any more.
+    val vault = VaultManager(vaultDir, json, onBiometricDropped = BiometricKey::delete)
     val settings = SettingsRepository(vaultDir, vault, json, scope)
 
     // An install that already has a vault is not asked how to connect: it chose long ago.
@@ -143,7 +145,8 @@ class AppContainer(private val context: Context) {
     val apiHttp: RoutedClient = tor.routed(apiBase)
 
     val vaultStore = VaultStore(vaultDir, vault, json, scope)
-    val rekeyer = VaultRekeyer(vaultDir, vault, scope, onDamagedDeleted = settings::addUpgradeDeletedFiles)
+    // The count of damaged files it deletes goes to the vault, which holds it until the settings do.
+    val rekeyer = VaultRekeyer(vaultDir, vault, scope, store = vaultStore)
     val transfer = VaultTransfer(context, vaultStore)
     val backups = BackupRunner(context, VaultBackup(vaultDir, vault, json), vault, scope) {
         ContextCompat.startForegroundService(context, Intent(context, BackupService::class.java))

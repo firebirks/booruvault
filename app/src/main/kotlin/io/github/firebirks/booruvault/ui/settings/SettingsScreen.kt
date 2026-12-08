@@ -100,6 +100,7 @@ import io.github.firebirks.booruvault.ui.vault.enrollBiometric
 import io.github.firebirks.booruvault.vault.BiometricKey
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.vault.RekeyKind
+import io.github.firebirks.booruvault.vault.KdfMemoryException
 import io.github.firebirks.booruvault.vault.VaultHeaderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -708,6 +709,12 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
                     val ok = try {
                         vault.changePassword(old.toCharArray(), new.toCharArray())
                     } catch (_: VaultHeaderException) {
+                        working = false
+                        Toast.makeText(context, headerMismatch, Toast.LENGTH_LONG).show()
+                        onDismiss()
+                        return@launch
+                    } catch (_: KdfMemoryException) {
+                        // Not enough memory to turn a password into the key; nothing was changed.
                         working = false
                         Toast.makeText(context, headerMismatch, Toast.LENGTH_LONG).show()
                         onDismiss()

@@ -74,6 +74,7 @@ import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.util.toProblem
 import io.github.firebirks.booruvault.vault.BiometricKey
 import io.github.firebirks.booruvault.vault.UpgradeResult
+import io.github.firebirks.booruvault.vault.KdfMemoryException
 import io.github.firebirks.booruvault.vault.VaultHeaderException
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
@@ -151,6 +152,11 @@ fun UnlockScreen(title: String, subtitle: String) {
             val ok = try {
                 vault.unlock(password.toCharArray())
             } catch (_: VaultHeaderException) {
+                working = false
+                error = headerMismatch
+                return@launch
+            } catch (_: KdfMemoryException) {
+                // The key could not be derived for want of memory: said, not thrown.
                 working = false
                 error = headerMismatch
                 return@launch
@@ -276,7 +282,11 @@ fun UpgradePasswordDialog(onDismiss: () -> Unit) {
             val result = try {
                 vault.upgrade(password.toCharArray())
             } catch (_: VaultHeaderException) {
-                // The key could not be derived (out of memory, most likely): said, not thrown.
+                working = false
+                error = headerMismatch
+                return@launch
+            } catch (_: KdfMemoryException) {
+                // The key could not be derived for want of memory: said, not thrown.
                 working = false
                 error = headerMismatch
                 return@launch

@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -148,6 +147,19 @@ class SettingsRepository(
                 }
             }
         }
+        // The same for the damaged files the upgrade deleted, which the vault holds as they go, a
+        // lock or a write that fails meanwhile notwithstanding.
+        scope.launch(Dispatchers.IO) {
+            combine(_ready, vault.upgradeDeletedPending) { ready, pending -> ready && pending > 0 }.collect { due ->
+                if (!due) return@collect
+                mutex.withLock {
+                    // Read here, not as it was told: what an earlier copy took is no longer owed.
+                    val pending = vault.upgradeDeletedPending.value
+                    if (pending == 0) return@withLock
+                    if (persistIfSealed { it.copy(upgradeDeletedFiles = it.upgradeDeletedFiles + pending) }) vault.upgradeDeletedTaken(pending)
+                }
+            }
+        }
     }
 
     private suspend fun edit(transform: (AppSettings) -> AppSettings) {
@@ -155,10 +167,20 @@ class SettingsRepository(
     }
 
     /** Applies [transform] and seals the result; true only if it reached storage. Holds [mutex]. */
-    private suspend fun persist(transform: (AppSettings) -> AppSettings): Boolean {
+    private suspend fun persist(transform: (AppSettings) -> AppSettings): Boolean = write(transform, keepUnsaved = true)
+
+    /**
+     * [persist], but settings that could not be sealed stay as they were in memory too: for what the
+     * vault holds until it is sealed, which a later edit must not seal on its own while the vault
+     * still holds it, to be counted twice.
+     */
+    private suspend fun persistIfSealed(transform: (AppSettings) -> AppSettings): Boolean = write(transform, keepUnsaved = false)
+
+    private suspend fun write(transform: (AppSettings) -> AppSettings, keepUnsaved: Boolean): Boolean {
         // Edits only make sense on settings that came from the vault.
         if (!_ready.value) return false
-        val next = transform(_settings.value)
+        val before = _settings.value
+        val next = transform(before)
         _settings.value = next
         try {
             withContext(Dispatchers.IO) { vault.sealing { recipient -> store.write(recipient, next) } }
@@ -166,6 +188,7 @@ class SettingsRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!keepUnsaved && _settings.value === next) _settings.value = before
             // Every screen edits the settings from a coroutine of its own with no handler: a full
             // disk must be told, not crash the app.
             _failures.trySend(Problem(Problem.Code.STORAGE_WRITE, e.message ?: e.javaClass.simpleName))
@@ -200,21 +223,6 @@ class SettingsRepository(
 
     private companion object {
         const val MAX_TAG_USES = 100
-    }
-
-    /**
-     * Adds to the count of damaged files the upgrade deleted. Waits until the settings are read for
-     * this unlock, so reports made before then all count; if the vault locks first, does nothing.
-     */
-    suspend fun addUpgradeDeletedFiles(count: Int) {
-        try {
-            combine(_ready, vault.state) { ready, state -> ready || state !is VaultState.Unlocked }.first { it }
-            edit { it.copy(upgradeDeletedFiles = it.upgradeDeletedFiles + count) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _failures.trySend(Problem(Problem.Code.STORAGE_WRITE, e.message ?: e.javaClass.simpleName))
-        }
     }
 
     suspend fun clearUpgradeNotice() = edit { it.copy(upgradeNotice = null) }

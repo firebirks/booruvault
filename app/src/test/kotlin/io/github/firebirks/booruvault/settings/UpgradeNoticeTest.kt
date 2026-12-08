@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -91,11 +92,12 @@ class UpgradeNoticeTest {
         assertTrue(second.vault.unlock("pw-123456".toCharArray()))
         // Right after the unlock, with the settings perhaps not read yet.
         val reports = listOf(
-            scope.launch { second.settings.addUpgradeDeletedFiles(2) },
-            scope.launch { second.settings.addUpgradeDeletedFiles(1) },
+            scope.launch { second.vault.addUpgradeDeleted(2) },
+            scope.launch { second.vault.addUpgradeDeleted(1) },
         )
         withTimeout(10_000) { reports.forEach { it.join() } }
-        assertEquals(3, second.settings.settings.value.upgradeDeletedFiles)
+        withTimeout(10_000) { second.settings.settings.first { it.upgradeDeletedFiles == 3 } }
+        withTimeout(10_000) { second.vault.upgradeDeletedPending.first { it == 0 } }
         second.relocked()
 
         val third = open(root)
@@ -110,11 +112,72 @@ class UpgradeNoticeTest {
     }
 
     @Test
-    fun aReportThatFindsTheVaultLockedChangesNothing() = runBlocking {
+    fun aReportThatFindsTheVaultLockedIsKeptUntilTheSettingsAreRead() = runBlocking {
+        val root = tmp.newFolder()
+        val first = open(root)
+        first.vault.create("pw-123456".toCharArray(), fastKdf)
+        withTimeout(10_000) { first.settings.ready.first { it } }
+        first.relocked()
+
+        // The files went as the vault locked, before the settings could hold their count.
+        first.vault.addUpgradeDeleted(5)
+        assertEquals(0, first.settings.settings.value.upgradeDeletedFiles)
+        assertEquals(5, first.vault.upgradeDeletedPending.value)
+        first.unlocked("pw-123456")
+        withTimeout(10_000) { first.settings.settings.first { it.upgradeDeletedFiles == 5 } }
+        withTimeout(10_000) { first.vault.upgradeDeletedPending.first { it == 0 } }
+        first.relocked()
+
+        val second = open(root)
+        second.unlocked("pw-123456")
+        assertEquals(5, second.settings.settings.value.upgradeDeletedFiles)
+    }
+
+    @Test
+    fun aCountThatCannotBeSealedStaysWithTheVault() = runBlocking {
         val root = tmp.newFolder()
         val session = open(root)
-        session.settings.addUpgradeDeletedFiles(5)
+        session.vault.create("pw-123456".toCharArray(), fastKdf)
+        withTimeout(10_000) { session.settings.ready.first { it } }
+        // Something in the way of the settings' new copy, as a full disk would be.
+        val blocker = File(root, "config.bin.tmp")
+        assertTrue(blocker.mkdir())
+        File(blocker, "in the way").writeText("")
+        val failed = scope.async { session.settings.failures.first() }
+
+        session.vault.addUpgradeDeleted(2)
+        withTimeout(10_000) { failed.await() }
+        // Not in the settings, where a later edit would seal it while the vault still holds it.
         assertEquals(0, session.settings.settings.value.upgradeDeletedFiles)
+        assertEquals(2, session.vault.upgradeDeletedPending.value)
+
+        assertTrue(blocker.deleteRecursively())
+        session.relocked()
+        session.unlocked("pw-123456")
+        withTimeout(10_000) { session.settings.settings.first { it.upgradeDeletedFiles == 2 } }
+        withTimeout(10_000) { session.vault.upgradeDeletedPending.first { it == 0 } }
+        Unit
+    }
+
+    @Test
+    fun aVaultDeletedOrRestoredTellsNothingOfTheOneBefore() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf)
+        // No settings to copy them: the upgrade's notice and a count stay with the vault.
+        val vault = VaultManager(root, json)
+        assertTrue(vault.unlock("pw".toCharArray()))
+        vault.addUpgradeDeleted(3)
+        assertEquals(UpgradeNotice(false), vault.upgradeNotice.value)
+
+        vault.destroy()
+        assertNull(vault.upgradeNotice.value)
+        assertEquals(0, vault.upgradeDeletedPending.value)
+
+        val other = tmp.newFolder()
+        VaultManager(other, json).create("pw-123456".toCharArray(), fastKdf)
+        vault.addUpgradeDeleted(4)
+        vault.adopt(other)
+        assertEquals(0, vault.upgradeDeletedPending.value)
     }
 
     @Test

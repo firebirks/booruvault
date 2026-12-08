@@ -184,6 +184,7 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
             try {
                 vault.adopt(staging)
             } catch (e: VaultHeaderException) {
+                // A header that does not hold together, a key in it that does not decode among them.
                 throw unreadable(e)
             } catch (e: IllegalArgumentException) {
                 // A header whose fields do not decode.
@@ -230,8 +231,9 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
 
     /**
      * Writes the entry being read to [target], synced as every file of the vault is. It must
-     * begin as a sealed file does and hold no more than [limit] bytes: a backup is a file from
-     * outside, and nothing in it is taken on its word.
+     * begin as a sealed file does, in a version this app reads, and hold no more than [limit]
+     * bytes: a backup is a file from outside, and nothing in it is taken on its word. A version
+     * newer than this app writes is a newer app's backup.
      */
     private fun ZipInputStream.copySealedTo(target: File, limit: Long, context: CoroutineContext) {
         val out = target.writing { SyncedFileOutputStream(this) }
@@ -242,17 +244,19 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
                 context.ensureActive()
                 val n = reading { read(buffer) }
                 if (n < 0) break
-                if (written < MAGIC.size) {
-                    // The first read may bring fewer bytes than the mark is long.
-                    for (i in 0 until minOf(n.toLong(), MAGIC.size - written).toInt()) {
-                        if (buffer[i] != MAGIC[written.toInt() + i]) throw unreadable()
+                if (written <= MAGIC.size) {
+                    // The first read may bring fewer bytes than the mark and the version are long.
+                    for (i in 0 until minOf(n.toLong(), MAGIC.size + 1 - written).toInt()) {
+                        val at = written.toInt() + i
+                        if (at < MAGIC.size && buffer[i] != MAGIC[at]) throw unreadable()
+                        if (at == MAGIC.size && (buffer[i].toInt() and 0xff) > SealedFormat.VERSION) throw ProblemException(Problem.Code.BACKUP_NEWER)
                     }
                 }
                 if (written + n > limit) throw unreadable()
                 target.writing { out.write(buffer, 0, n) }
                 written += n
             }
-            if (written < MAGIC.size) throw unreadable()
+            if (written < MAGIC.size + 1) throw unreadable()
             target.writing { out.close() }
         } catch (e: Throwable) {
             out.abandon()

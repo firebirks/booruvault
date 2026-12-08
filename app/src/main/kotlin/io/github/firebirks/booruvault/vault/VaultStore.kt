@@ -36,6 +36,18 @@ import java.io.OutputStream
 import java.util.UUID
 
 class VaultMissingException : ProblemException(Problem.Code.NO_VAULT)
+
+/** What [VaultStore.repairMeta] did with a meta file no key of the vault reads. */
+internal enum class MetaRepair {
+    /** Written anew from what the vault still knows of its item. */
+    REBUILT,
+
+    /** Gone, with its item: nothing else in the vault knew it. */
+    DELETED,
+
+    /** Left as it is: changed since it was judged, or the vault's keys changed meanwhile. */
+    CHANGED,
+}
 class VaultLockedException : ProblemException(Problem.Code.VAULT_LOCKED)
 
 /** A download or import longer than [VaultStore.MAX_MEDIA_BYTES]: stopped where it stood. */
@@ -65,6 +77,8 @@ class VaultStore(
     scope: CoroutineScope,
     private val indexQuietMs: Long = 30_000,
     private val indexMaxWaitMs: Long = 120_000,
+    /** Runs just before the list is read after an unlock; lets a test land a lock in the read. */
+    private val beforeLoad: () -> Unit = {},
 ) {
     private val mediaDir = File(root, "media")
     private val thumbDir = File(root, "thumbs")
@@ -135,6 +149,7 @@ class VaultStore(
                         flushIndex()
                         _loading.value = true
                         try {
+                            beforeLoad()
                             load(state.keys)
                         } finally {
                             _loading.value = false
@@ -278,9 +293,20 @@ class VaultStore(
         }
     }
 
-    fun openMedia(id: String): SealedFile = SealedFile(File(mediaDir, checkId(id)), requireKeys())
+    fun openMedia(id: String): SealedFile = open(File(mediaDir, checkId(id)), requireKeys())
 
-    fun openThumbnail(id: String): SealedFile = SealedFile(File(thumbDir, checkId(id)), requireKeys())
+    fun openThumbnail(id: String): SealedFile = open(File(thumbDir, checkId(id)), requireKeys())
+
+    /**
+     * Opens [file] with [keys]. One that fails once [keys] are no longer the vault's, wiped by a
+     * lock that landed meanwhile, failed for the lock, not for the file: [VaultLockedException].
+     */
+    internal fun open(file: File, keys: VaultKeys): SealedFile = try {
+        SealedFile(file, keys)
+    } catch (e: Exception) {
+        if (manager.keys !== keys) throw VaultLockedException()
+        throw e
+    }
 
     fun item(id: String): VaultItem? = _items.value.firstOrNull { it.id == id }
 
@@ -290,6 +316,10 @@ class VaultStore(
         val cached = try {
             if (indexFile.exists()) SealedFile(indexFile, keys).use { json.decodeFromStream(listSerializer, it.inputStream()) } else null
         } catch (e: Exception) {
+            // Failed after the keys stopped being the vault's, wiped by a lock or replaced: nothing
+            // is known of the index, which must not be rebuilt from metadata the same keys cannot
+            // read either. The state that follows is loaded in its turn.
+            if (manager.keys !== keys) return
             null
         }
         _items.value = cached.orEmpty()
@@ -330,9 +360,77 @@ class VaultStore(
             accepted += item
         }
         if (!forceSave && accepted.isEmpty() && kept.size == current.size) return
+        // Read with keys a lock or a key swap took meanwhile: what did not read says nothing.
+        if (manager.keys !== keys) return
         _items.value = (kept + accepted).sortedByDescending { it.addedAt }
         indexChanged()
         if (atOnce) flushIndex()
+    }
+
+    /**
+     * For [VaultRekeyer]: [file], a meta file that no key of the vault reads any more, as
+     * [snapshot] found it. Its item is not lost with it while the vault still knows it: the meta
+     * file is written anew, sealed to the current key, from the item the list holds, which the
+     * index brought; without one, from its media, if that reads with [keys]. Only an item known
+     * nowhere, whose media does not read either, goes with its meta file, which is then deleted.
+     * Each under the meta file's lock, and only while it is as [snapshot] found it. A meta file
+     * changed meanwhile, or keys the vault no longer holds, leave it as it is: [MetaRepair.CHANGED].
+     */
+    internal suspend fun repairMeta(file: File, snapshot: FileSnapshot, keys: VaultKeys): MetaRepair {
+        val id = file.name
+        if (!ID.matches(id) || file.absoluteFile.parentFile != metaDir.absoluteFile) return MetaRepair.CHANGED
+        awaitLoaded()
+        if (manager.keys !== keys) return MetaRepair.CHANGED
+        val listed = item(id)
+        val item = listed ?: itemFromMedia(id, keys) ?: run {
+            // The media did not read: with keys taken meanwhile, that says nothing of it.
+            if (manager.keys !== keys) return MetaRepair.CHANGED
+            return if (deleteIfUnchanged(file, snapshot)) MetaRepair.DELETED else MetaRepair.CHANGED
+        }
+        val written = withContext(Dispatchers.IO) {
+            manager.sealing { recipient ->
+                val tmp = File(metaDir, "$id.tmp")
+                val bytes = json.encodeToString(VaultItem.serializer(), item).toByteArray()
+                try {
+                    SealedOutputStream(SyncedFileOutputStream(tmp).buffered(), recipient, quantum = SealedFormat.SMALL_QUANTUM).use { it.write(bytes) }
+                } finally {
+                    bytes.fill(0)
+                }
+                val moved = synchronized(FileLocks.of(file)) { snapshot.matches(file) && tmp.moveOver(file) }
+                if (!moved) tmp.delete()
+                moved
+            } == true
+        }
+        if (!written) return MetaRepair.CHANGED
+        // An item the list did not hold is listed from its new meta file, as one committed is.
+        if (listed == null) reconcileRequests.trySend(Unit)
+        return MetaRepair.REBUILT
+    }
+
+    /**
+     * The least of an item that [id]'s media tells, when it reads with [keys]: its size, its kind
+     * from its first bytes, its time, and whether a thumbnail is there. Null when it does not.
+     */
+    private fun itemFromMedia(id: String, keys: VaultKeys): VaultItem? {
+        val media = File(mediaDir, id)
+        return try {
+            SealedFile(media, keys).use { sealed ->
+                val head = ByteArray(minOf(sealed.size, 16L).toInt())
+                if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return null
+                val (mime, extension) = sniff(head)
+                head.fill(0)
+                VaultItem(
+                    id = id,
+                    addedAt = media.lastModified(),
+                    fileName = "$id.$extension",
+                    mimeType = mime,
+                    size = sealed.size,
+                    hasThumbnail = File(thumbDir, id).isFile,
+                )
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** The list in memory has moved on from the index: it is written once changes settle. */
@@ -374,6 +472,20 @@ class VaultStore(
     }
 
     private fun VaultItem.postKey(): String? = if (sourceId != null && postId != null) "$sourceId/$postId" else null
+
+    /** The MIME type and extension of a file whose first bytes are [head]: the formats the vault takes in, else a generic one. */
+    private fun sniff(head: ByteArray): Pair<String, String> {
+        fun at(offset: Int, vararg bytes: Int) = head.size >= offset + bytes.size && bytes.indices.all { head[offset + it] == bytes[it].toByte() }
+        return when {
+            at(0, 0xff, 0xd8, 0xff) -> "image/jpeg" to "jpg"
+            at(0, 0x89, 0x50, 0x4e, 0x47) -> "image/png" to "png"
+            at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif" to "gif"
+            at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp" to "webp"
+            at(0, 0x1a, 0x45, 0xdf, 0xa3) -> "video/webm" to "webm"
+            at(4, 0x66, 0x74, 0x79, 0x70) -> "video/mp4" to "mp4"
+            else -> "application/octet-stream" to "bin"
+        }
+    }
 
     companion object {
         /** The most one media file may hold; a download or import past it is dropped. */
