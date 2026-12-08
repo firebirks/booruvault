@@ -91,6 +91,10 @@ class VaultTest {
         assertTrue(VaultManager(root, json).apply { unlock("pw".toCharArray()) }.keys is HybridKeys)
     }
 
+    private fun fingerprintCipher(vault: VaultManager, made: LegacyVaults.Made) =
+        javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            .apply { init(javax.crypto.Cipher.DECRYPT_MODE, made.biometricKey, javax.crypto.spec.GCMParameterSpec(128, vault.biometricIv)) }
+
     @Test
     fun aVersion1VaultStillUnlocks() = runBlocking {
         val root = tmp.newFolder()
@@ -102,19 +106,20 @@ class VaultTest {
         SealedBlob.write(file, vault.recipient!!, byteArrayOf(1, 2, 3))
         assertFalse(vault.unlock("wrong".toCharArray()))
         assertTrue(vault.unlock("old pw".toCharArray()))
-        assertTrue(vault.keys is P256Keys)
+        // The password entry upgrades it: hybrid keys now, the P-256 pair kept for what it sealed.
+        assertTrue(vault.keys is HybridKeys)
         assertArrayEquals(byteArrayOf(1, 2, 3), SealedBlob.read(file, vault.keys!!))
-        assertEquals(made.keys.recipient.encoded.toList(), vault.recipient!!.encoded.toList())
-        assertEquals(1, json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText()).version)
+        assertEquals(made.keys.recipient.encoded.toList(), vault.keys!!.retired.single().recipient.encoded.toList())
+        assertEquals(2, json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText()).version)
     }
 
     @Test
     fun aVersion1VaultWithRetiredPairsOpensThemAsP256() = runBlocking {
         val root = tmp.newFolder()
-        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 2)
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 2, biometric = true)
         val vault = VaultManager(root, json)
         assertTrue(vault.rekeyPending.value)
-        assertTrue(vault.unlock("old pw".toCharArray()))
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val retired = vault.keys!!.retired
         assertEquals(2, retired.size)
         assertTrue(retired.all { it is P256Keys })
@@ -578,9 +583,10 @@ class VaultTest {
     fun filesOfTheUnpaddedFormatAreResealedAtUnlock() = runBlocking {
         val root = tmp.newFolder()
         // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
-        LegacyVaults.create(root, "first", json, fastKdf)
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        assertTrue(vault.unlock("first".toCharArray()))
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         val data = Random(12).nextBytes(10_000)
         add(store, data, "a")
@@ -614,9 +620,10 @@ class VaultTest {
     fun aFileOfTheOldFormatCutShortDoesNotKeepTheFormatPassFromBeingDone() = runBlocking {
         val root = tmp.newFolder()
         // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
-        LegacyVaults.create(root, "first", json, fastKdf)
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        assertTrue(vault.unlock("first".toCharArray()))
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         add(store, Random(13).nextBytes(200_000), "a")
         add(store, Random(14).nextBytes(3_000), "b")
@@ -646,9 +653,10 @@ class VaultTest {
     fun aFileOfTheOldFormatCutWithinItsHeaderDoesNotKeepTheFormatPassFromBeingDone() = runBlocking {
         val root = tmp.newFolder()
         // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
-        LegacyVaults.create(root, "first", json, fastKdf)
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        assertTrue(vault.unlock("first".toCharArray()))
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         add(store, Random(15).nextBytes(3_000), "a")
         add(store, Random(16).nextBytes(3_000), "b")
