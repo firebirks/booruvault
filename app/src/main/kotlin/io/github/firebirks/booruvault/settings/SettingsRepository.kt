@@ -142,8 +142,9 @@ class SettingsRepository(
             combine(_ready, vault.upgradeNotice) { ready, notice -> if (ready) notice else null }.collect { notice ->
                 if (notice == null) return@collect
                 mutex.withLock {
-                    // The vault forgets its copy only once ours is sealed; a failed write leaves it for the next try.
-                    if (persist { it.copy(upgradeNotice = notice) }) vault.upgradeNoticeTaken()
+                    // The vault forgets its copy only once ours is sealed; a failed write leaves it for the
+                    // next try, and none in memory: closed from there, it would come back from the vault's.
+                    if (persistIfSealed { it.copy(upgradeNotice = notice) }) vault.upgradeNoticeTaken()
                 }
             }
         }
@@ -171,8 +172,8 @@ class SettingsRepository(
 
     /**
      * [persist], but settings that could not be sealed stay as they were in memory too: for what the
-     * vault holds until it is sealed, which a later edit must not seal on its own while the vault
-     * still holds it, to be counted twice.
+     * vault holds until it is sealed, the upgrade's notice and its count, which a later edit must
+     * not seal on its own while the vault still holds them, to be shown or counted twice.
      */
     private suspend fun persistIfSealed(transform: (AppSettings) -> AppSettings): Boolean = write(transform, keepUnsaved = false)
 

@@ -134,6 +134,35 @@ class UpgradeNoticeTest {
     }
 
     @Test
+    fun aNoticeThatCannotBeSealedStaysWithTheVaultAndShowsOnce() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf)
+        // Something in the way of the settings' new copy, as a full disk would be.
+        val blocker = File(root, "config.bin.tmp")
+        assertTrue(blocker.mkdirs())
+        File(blocker, "in the way").writeText("")
+        val session = open(root)
+        val failed = scope.async { session.settings.failures.first() }
+
+        session.unlocked()
+        withTimeout(10_000) { failed.await() }
+        // Not shown from memory: the vault still holds it, and copies it once it can be sealed.
+        assertNull(session.settings.settings.value.upgradeNotice)
+        assertEquals(UpgradeNotice(false), session.vault.upgradeNotice.value)
+
+        assertTrue(blocker.deleteRecursively())
+        session.relocked()
+        session.unlocked()
+        withTimeout(10_000) { session.settings.settings.first { it.upgradeNotice != null } }
+        withTimeout(10_000) { session.vault.upgradeNotice.first { it == null } }
+        // Closed, it does not come back.
+        session.settings.clearUpgradeNotice()
+        session.relocked()
+        session.unlocked()
+        assertNull(session.settings.settings.value.upgradeNotice)
+    }
+
+    @Test
     fun aCountThatCannotBeSealedStaysWithTheVault() = runBlocking {
         val root = tmp.newFolder()
         val session = open(root)
