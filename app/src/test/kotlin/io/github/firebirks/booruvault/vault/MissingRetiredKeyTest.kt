@@ -335,6 +335,27 @@ class MissingRetiredKeyTest {
     }
 
     @Test
+    fun aBoxWhoseEphemeralKeyTakesAnotherFormIsProof() = runBlocking {
+        val root = tmp.newFolder()
+        LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)
+        val v1 = header(root)
+        val box = v1.retired.single().boxedPrivateKey.fromBase64()
+        // The box: the key's length, an X.509 P-256 key whose point is its last 65 bytes, then the AEAD.
+        val keyEnd = 2 + (((box[0].toInt() and 0xff) shl 8) or (box[1].toInt() and 0xff))
+        val prefix = keyEnd - 65
+        assertEquals(0x04, box[prefix].toInt())
+        // Flipped to the hybrid form with y's own parity: BouncyCastle reads it, the platform does not.
+        box[prefix] = (0x06 + (box[keyEnd - 1].toInt() and 1)).toByte()
+        writeHeader(root, v1.copy(retired = listOf(v1.retired.single().copy(boxedPrivateKey = box.toBase64()))))
+
+        val vault = VaultManager(root, json)
+        assertTrue(vault.unlock("pw".toCharArray()))
+        assertEquals(0, vault.missingRetired.value)
+        assertFalse(vault.needsUpgrade.value)
+        assertEquals(1, header(root).retired.size)
+    }
+
+    @Test
     fun aBoxThatStorageGivesBackWholeIsNoProofOfDamage() = runBlocking {
         val root = tmp.newFolder()
         LegacyVaults.create(root, "pw", json, fastKdf, retired = 1)

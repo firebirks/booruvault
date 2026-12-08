@@ -34,16 +34,21 @@ internal object KeyBytes {
         false
     }
 
-    /** Whether [spki] is an X.509 EC public key of [curve], named by its OID, its point on the curve and not the identity. */
+    /**
+     * Whether [spki] is an X.509 EC public key of [curve], named by its OID, its point on the curve,
+     * not the identity, and in the uncompressed form, the one the vault and every platform write:
+     * BouncyCastle also reads the compressed and hybrid forms, which the platforms refuse.
+     */
     fun wellFormedPublic(spki: ByteArray, curve: EcCurve): Boolean = try {
         val info = SubjectPublicKeyInfo.getInstance(ASN1Primitive.fromByteArray(spki))
         val algorithm = info.algorithm
         if (!named(algorithm.algorithm, algorithm.parameters, curve)) {
             false
         } else {
+            val octets = info.publicKeyData.octets
             // Decoding validates the point: off the curve, it throws.
-            val point = domain(curve).curve.decodePoint(info.publicKeyData.octets)
-            !point.isInfinity && point.isValid
+            val point = domain(curve).curve.decodePoint(octets)
+            !point.isInfinity && point.isValid && point.getEncoded(false).contentEquals(octets)
         }
     } catch (e: Exception) {
         false

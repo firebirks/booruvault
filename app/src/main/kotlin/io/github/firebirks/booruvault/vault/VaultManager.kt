@@ -746,7 +746,8 @@ class VaultManager(
         if (wellFormed()) throw e
         throw EntryDamage(e)
     } catch (e: IllegalArgumentException) {
-        // Base64 that does not decode.
+        // Base64 that does not decode, where nothing is asked of [wellFormed].
+        if (wellFormed()) throw e
         throw EntryDamage(e)
     }
 

@@ -5,6 +5,9 @@ import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.HybridKem
 import io.github.firebirks.booruvault.vault.crypto.HybridPrivateKey
 import io.github.firebirks.booruvault.vault.crypto.KeyBytes
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.crypto.ec.CustomNamedCurves
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +42,26 @@ class KeyBytesTest {
         val hybrid = HybridKem.generate().privateKey.encode()
         assertFalse(HybridPrivateKey.wellFormed(hybrid.copyOf(hybrid.size - 1)))
         assertFalse(HybridPrivateKey.wellFormed(ByteArray(10)))
+    }
+
+    @Test
+    fun onlyTheUncompressedFormOfAPointIsWellFormed() {
+        for (curve in EcCurve.values()) {
+            val spki = EcKeys.generate(curve).public.encoded
+            val fieldBytes = if (curve == EcCurve.P256) 32 else 48
+            val at = spki.size - (1 + 2 * fieldBytes)
+            assertEquals(0x04, spki[at].toInt())
+            // The hybrid form, the whole point under a prefix that names y's parity, which
+            // BouncyCastle reads as sound when the parity is right; and the one with it wrong.
+            for (prefix in listOf(0x06, 0x07)) {
+                val hybrid = spki.copyOf().also { it[at] = prefix.toByte() }
+                assertFalse("$curve $prefix", KeyBytes.wellFormedPublic(hybrid, curve))
+            }
+            // The compressed form: x alone.
+            val info = SubjectPublicKeyInfo.getInstance(spki)
+            val point = CustomNamedCurves.getByName(curve.jcaName).curve.decodePoint(info.publicKeyData.octets)
+            val compressed = SubjectPublicKeyInfo(info.algorithm, point.getEncoded(true)).encoded
+            assertFalse("$curve compressed", KeyBytes.wellFormedPublic(compressed, curve))
+        }
     }
 }
