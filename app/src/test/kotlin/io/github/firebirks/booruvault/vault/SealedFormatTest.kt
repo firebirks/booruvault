@@ -2,14 +2,21 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridPrivateKey
+import io.github.firebirks.booruvault.vault.crypto.HybridPublicKey
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
+import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -24,12 +31,24 @@ class SealedFormatTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val pair = EcKeys.generate(EcCurve.P256)
-    private val keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private fun newHybridKeys(retired: List<VaultKeys> = emptyList()): HybridKeys =
+        HybridKem.generate().let { HybridKeys(HybridRecipient(it.publicKey), it.privateKey, retired) }
 
-    private fun seal(data: ByteArray, chunk: Int = 1024, version: Byte = SealedFormat.VERSION, quantum: Int = SealedFormat.MEDIA_QUANTUM): File {
+    private fun newP256Keys(retired: List<VaultKeys> = emptyList()): P256Keys =
+        EcKeys.generate(EcCurve.P256).let { P256Keys(P256Recipient.fromEncoded(it.public.encoded), it.private, retired) }
+
+    private val keys = newHybridKeys()
+    private val p256Keys = newP256Keys()
+
+    private fun seal(
+        data: ByteArray,
+        chunk: Int = 1024,
+        quantum: Int = SealedFormat.MEDIA_QUANTUM,
+        to: VaultKeys = keys,
+        version: Byte = SealedFormat.versionFor(to.recipient),
+    ): File {
         val file = tmp.newFile()
-        SealedOutputStream(file.outputStream(), keys.recipient, chunk, quantum, version).use { out ->
+        SealedOutputStream(file.outputStream(), to.recipient, chunk, quantum, version).use { out ->
             // Uneven writes exercise the chunk boundary logic.
             var pos = 0
             val random = Random(7)
@@ -119,8 +138,9 @@ class SealedFormatTest {
         expectFailure { SealedFile(file, keys).use { it.readAll() } }
     }
 
-    /** Magic, version, chunk size, salt, key length, then the key the length names. */
+    /** Magic, version, chunk size, salt, key length, the key the length names, and in version 3 the ML-KEM ciphertext with its length. */
     private fun headerLength(bytes: ByteArray): Int {
+        if (bytes[4] == SealedFormat.VERSION) return 4 + 1 + 4 + 16 + 2 + 120 + 2 + 1568
         val keyLength = ((bytes[27].toInt() and 0xff) shl 8) or (bytes[28].toInt() and 0xff)
         return 4 + 1 + 4 + 16 + 2 + keyLength
     }
@@ -172,15 +192,16 @@ class SealedFormatTest {
     fun unpaddedFilesOfTheFirstVersionStillRead() {
         for (size in listOf(0, 1, 1024, 5000)) {
             val data = Random(size).nextBytes(size)
-            val file = seal(data, version = 1)
+            val file = seal(data, to = p256Keys, version = 1)
             assertEquals(1.toByte(), SealedFormat.versionOf(file))
-            SealedFile(file, keys).use {
+            SealedFile(file, p256Keys).use {
                 assertEquals(size.toLong(), it.size)
                 assertEquals(1.toByte(), it.version)
                 assertArrayEquals(data, it.readAll())
             }
         }
         assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(seal(ByteArray(10))))
+        assertEquals(SealedFormat.P256_VERSION, SealedFormat.versionOf(seal(ByteArray(10), to = p256Keys)))
         assertEquals(null, SealedFormat.versionOf(tmp.newFile().apply { writeText("not sealed") }))
     }
 
@@ -217,9 +238,9 @@ class SealedFormatTest {
     @Test
     fun wrongKeyFails() {
         val file = seal(Random(8).nextBytes(2000))
-        val other = EcKeys.generate(EcCurve.P256)
-        val otherKeys = P256Keys(P256Recipient.fromEncoded(other.public.encoded), other.private)
-        expectFailure { SealedFile(file, otherKeys).use { it.readAll() } }
+        expectFailure { SealedFile(file, newHybridKeys()).use { it.readAll() } }
+        val p256File = seal(Random(8).nextBytes(2000), to = p256Keys)
+        expectFailure { SealedFile(p256File, newP256Keys()).use { it.readAll() } }
     }
 
     private fun expectFailure(block: () -> Unit) {
@@ -234,18 +255,116 @@ class SealedFormatTest {
     @Test
     fun retiredPairStillReadsAndIsReported() {
         val data = Random(11).nextBytes(5_000)
-        val file = seal(data)
-        val newPair = EcKeys.generate(EcCurve.P256)
-        val newKeys = P256Keys(P256Recipient.fromEncoded(newPair.public.encoded), newPair.private, retired = listOf(keys))
+        val file = seal(data, to = p256Keys)
+        val newKeys = newP256Keys(retired = listOf(p256Keys))
         SealedFile(file, newKeys).use { sealed ->
             assertArrayEquals(data, sealed.readAll())
-            assertArrayEquals(keys.recipient.encoded, sealed.sealedTo.encoded)
+            assertArrayEquals(p256Keys.recipient.encoded, sealed.sealedTo.encoded)
         }
-        SealedFile(file, keys).use { assertArrayEquals(keys.recipient.encoded, it.sealedTo.encoded) }
+        SealedFile(file, p256Keys).use { assertArrayEquals(p256Keys.recipient.encoded, it.sealedTo.encoded) }
         try {
             SealedFile(file, newKeys.withRetired(emptyList())).use { it.readAll() }
             fail("a pair the file was not sealed to must not read it")
         } catch (_: GeneralSecurityException) {
         }
+    }
+
+    @Test
+    fun writesVersion3ForAHybridRecipientAnd2ForAP256One() {
+        assertEquals(3.toByte(), SealedFormat.versionOf(seal(ByteArray(10))))
+        assertEquals(2.toByte(), SealedFormat.versionOf(seal(ByteArray(10), to = p256Keys)))
+        SealedFile(seal(ByteArray(10)), keys).use { assertEquals(3.toByte(), it.version) }
+    }
+
+    @Test
+    fun aP256RecipientCannotWriteVersion3() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SealedOutputStream(java.io.ByteArrayOutputStream(), p256Keys.recipient, version = 3)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SealedOutputStream(java.io.ByteArrayOutputStream(), keys.recipient, version = 2)
+        }
+    }
+
+    @Test
+    fun version3PadsToBothQuanta() {
+        for (quantum in listOf(SealedFormat.MEDIA_QUANTUM, SealedFormat.SMALL_QUANTUM)) {
+            for (size in listOf(0, 1, 70_000)) {
+                val data = Random(size).nextBytes(size)
+                val file = seal(data, chunk = SealedFormat.DEFAULT_CHUNK, quantum = quantum)
+                assertEquals("quantum $quantum size $size", 0L, file.length() % quantum)
+                SealedFile(file, keys).use { assertArrayEquals("quantum $quantum size $size", data, it.readAll()) }
+            }
+        }
+    }
+
+    @Test
+    fun aVersion3FileIsNotReadByP256KeysNorAVersion2ByHybridOnes() {
+        val v3 = seal(Random(1).nextBytes(100))
+        val v2 = seal(Random(2).nextBytes(100), to = p256Keys)
+        assertThrows(GeneralSecurityException::class.java) { SealedFile(v3, p256Keys).use { it.readAll() } }
+        assertThrows(GeneralSecurityException::class.java) { SealedFile(v2, keys).use { it.readAll() } }
+    }
+
+    @Test
+    fun everyRegionOfAVersion3HeaderIsAuthenticated() {
+        val data = Random(3).nextBytes(3000)
+        val length = seal(data).length().toInt()
+        for (offset in listOf(9, 40, 200, 1700, length - 1)) {
+            val file = seal(data)
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(offset.toLong())
+                val b = raf.read()
+                raf.seek(offset.toLong())
+                raf.write(b xor 1)
+            }
+            assertThrows("offset $offset", GeneralSecurityException::class.java) { SealedFile(file, keys).use { it.readAll() } }
+        }
+    }
+
+    @Test
+    fun aVersion3HeaderWithAWrongLengthFieldIsRefused() {
+        for ((offset, value) in listOf(25 to 119, 25 to 121, 147 to 1567, 147 to 1569)) {
+            val file = seal(Random(4).nextBytes(100))
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(offset.toLong())
+                raf.writeShort(value)
+            }
+            assertThrows("offset $offset value $value", GeneralSecurityException::class.java) { SealedFile(file, keys).use { it.readAll() } }
+        }
+    }
+
+    @Test
+    fun aFileNeedsBothHalvesOfTheKey() {
+        val a = HybridKem.generate()
+        val b = HybridKem.generate()
+        val c = HybridKem.generate()
+        val mixed = HybridRecipient(HybridPublicKey.of(a.publicKey.ec, b.publicKey.kem))
+        val data = Random(5).nextBytes(500)
+        val file = seal(data, to = HybridKeys(mixed, a.privateKey))
+        SealedFile(file, HybridKeys(mixed, HybridPrivateKey(a.privateKey.ec, b.privateKey.kemSeed))).use {
+            assertArrayEquals(data, it.readAll())
+        }
+        assertThrows(GeneralSecurityException::class.java) {
+            SealedFile(file, HybridKeys(mixed, HybridPrivateKey(a.privateKey.ec, c.privateKey.kemSeed))).use { it.readAll() }
+        }
+        assertThrows(GeneralSecurityException::class.java) {
+            SealedFile(file, HybridKeys(mixed, HybridPrivateKey(c.privateKey.ec, b.privateKey.kemSeed))).use { it.readAll() }
+        }
+    }
+
+    @Test
+    fun aRetiredHybridPairStillReadsItsFilesAndIsNamed() {
+        val data = Random(6).nextBytes(5_000)
+        val old = newHybridKeys()
+        val file = seal(data, to = old)
+        val current = newHybridKeys(retired = listOf(old))
+        SealedFile(file, current).use { sealed ->
+            assertArrayEquals(data, sealed.readAll())
+            assertArrayEquals(old.recipient.encoded, sealed.sealedTo.encoded)
+        }
+        val fresh = seal(data, to = current)
+        SealedFile(fresh, current).use { assertArrayEquals(current.recipient.encoded, it.sealedTo.encoded) }
+        assertThrows(GeneralSecurityException::class.java) { SealedFile(file, current.withRetired(emptyList())).use { it.readAll() } }
     }
 }

@@ -2,6 +2,9 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.P256Keys
 import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import kotlinx.serialization.builtins.serializer
@@ -20,7 +23,8 @@ class SealedJsonTest {
     val tmp = TemporaryFolder()
 
     private val pair = EcKeys.generate(EcCurve.P256)
-    private val keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val p256Keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val keys = HybridKem.generate().let { HybridKeys(HybridRecipient(it.publicKey), it.privateKey) }
 
     @Test
     fun ofTwoSavesRacingTheCopyTakenLaterIsLeft() {
@@ -44,5 +48,12 @@ class SealedJsonTest {
         overtaken.countDown()
         first.join()
         assertEquals("new", store.read(keys))
+    }
+
+    @Test
+    fun aP256VaultStillSavesAndReadsJson() {
+        val store = SealedJson(File(tmp.root, "settings.bin"), String.serializer(), Json)
+        store.write(p256Keys.recipient, "value")
+        assertEquals("value", store.read(p256Keys))
     }
 }

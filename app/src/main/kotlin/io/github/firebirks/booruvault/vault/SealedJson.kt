@@ -1,7 +1,7 @@
 package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.util.moveOver
-import io.github.firebirks.booruvault.vault.crypto.P256Recipient
+import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedBlob
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import kotlinx.serialization.KSerializer
@@ -41,7 +41,7 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
     }
 
     @Synchronized
-    fun write(recipient: P256Recipient, value: T) {
+    fun write(recipient: Recipient, value: T) {
         val bytes = json.encodeToString(serializer, value).toByteArray()
         try {
             SealedBlob.write(file, recipient, bytes)
@@ -55,7 +55,7 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
      * race, the copy taken later is the one left. Null writes nothing.
      */
     @Synchronized
-    fun write(recipient: P256Recipient, take: () -> T?) {
+    fun write(recipient: Recipient, take: () -> T?) {
         write(recipient, take() ?: return)
     }
 

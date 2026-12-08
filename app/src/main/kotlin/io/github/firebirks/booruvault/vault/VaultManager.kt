@@ -124,7 +124,7 @@ class VaultManager(
     val state: StateFlow<VaultState> = _state.asStateFlow()
 
     /** The sealing key, or null before a vault exists. */
-    val recipient: P256Recipient?
+    val recipient: Recipient?
         get() = header?.let { P256Recipient.fromEncoded(it.publicKey.fromBase64()) }
 
     @PublishedApi
@@ -140,7 +140,7 @@ class VaultManager(
      * could otherwise land after the re-keyer's last look, sealed to a key the vault no longer
      * has. Every write of a sealed file goes through here. Null, with nothing run, without a vault.
      */
-    inline fun <T> sealing(write: (P256Recipient) -> T): T? {
+    inline fun <T> sealing(write: (Recipient) -> T): T? {
         sealingWrites.incrementAndGet()
         try {
             return write(recipient ?: return null)

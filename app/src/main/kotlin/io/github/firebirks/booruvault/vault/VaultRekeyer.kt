@@ -3,7 +3,6 @@ package io.github.firebirks.booruvault.vault
 import io.github.firebirks.booruvault.download.QueuePreviews
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.FileLocks
-import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
@@ -55,20 +54,24 @@ class VaultRekeyer(
     /** Non-null while re-sealing is under way. */
     val progress: StateFlow<RekeyProgress?> = _progress.asStateFlow()
 
-    /** Exists once every file was found in the current format; holds nothing, and is gone with the vault. */
-    private val formatMarker = File(root, "format-${SealedFormat.VERSION}")
+    /**
+     * Exists once every file was found in the format written for [keys]' recipient; holds
+     * nothing, and is gone with the vault.
+     */
+    private fun formatMarker(keys: VaultKeys) = File(root, "format-${SealedFormat.versionFor(keys.recipient)}")
 
     init {
         scope.launch(Dispatchers.IO) {
             vault.state.collectLatest { state ->
                 try {
                     if (state is VaultState.Unlocked) {
-                        val older = if (state.keys.retired.isEmpty() && !formatMarker.exists()) olderFormat() else null
+                        val marker = formatMarker(state.keys)
+                        val older = if (state.keys.retired.isEmpty() && !marker.exists()) olderFormat(state.keys) else null
                         when {
                             state.keys.retired.isNotEmpty() -> run(state.keys, rekey = true)
-                            formatMarker.exists() || older == null -> Unit
+                            marker.exists() || older == null -> Unit
                             older.isNotEmpty() -> run(state.keys, rekey = false)
-                            else -> markFormatCurrent()
+                            else -> markFormatCurrent(state.keys)
                         }
                     }
                 } finally {
@@ -78,8 +81,8 @@ class VaultRekeyer(
         }
     }
 
-    private fun markFormatCurrent() {
-        runCatching { formatMarker.createNewFile() }
+    private fun markFormatCurrent(keys: VaultKeys) {
+        runCatching { formatMarker(keys).createNewFile() }
     }
 
     /**
@@ -100,7 +103,7 @@ class VaultRekeyer(
         while (true) {
             // A write begun under the old pair can land after the listing, unseen by this pass.
             val writesBefore = vault.writesInFlight
-            val files = if (rekey) candidates() else olderFormat() ?: return
+            val files = if (rekey) candidates() else olderFormat(keys) ?: return
             var done = 0
             var resealed = 0
             var failed = 0
@@ -140,7 +143,7 @@ class VaultRekeyer(
             }
             // Nothing hangs on an older format but its sizes: one pass, the rest at the next unlock.
             if (!rekey) {
-                if (failed == 0) markFormatCurrent()
+                if (failed == 0) markFormatCurrent(keys)
                 return
             }
             cleanPasses = if (resealed == 0 && failed == 0 && writesBefore == 0) cleanPasses + 1 else 0
@@ -149,7 +152,7 @@ class VaultRekeyer(
             if (settled) {
                 vault.retireFinished(keys.recipient)
                 // Everything was written anew, in the current format.
-                markFormatCurrent()
+                markFormatCurrent(keys)
                 return
             }
             delay(if (resealed == 0) 1000 else 50)
@@ -157,13 +160,15 @@ class VaultRekeyer(
     }
 
     /**
-     * The sealed files still in a format older than the one written now, or null when a folder
-     * could not be listed: then nothing is known, and no marker must say the vault is current.
+     * The sealed files still in a format older than the one written for [keys]' recipient, or
+     * null when a folder could not be listed: then nothing is known, and no marker must say the
+     * vault is current.
      */
-    private fun olderFormat(): List<File>? {
+    private fun olderFormat(keys: VaultKeys): List<File>? {
+        val target = SealedFormat.versionFor(keys.recipient)
         val dirs = listOf("media", "thumbs", "meta").map { File(root, it) }
         if (dirs.any { it.isDirectory && it.list() == null }) return null
-        return candidates().filter { file -> SealedFormat.versionOf(file)?.let { it < SealedFormat.VERSION } == true }
+        return candidates().filter { file -> SealedFormat.versionOf(file)?.let { it < target } == true }
     }
 
     /** Every sealed file of the vault, finished writes only. */
@@ -187,8 +192,7 @@ class VaultRekeyer(
      * than an empty new one; and it stops where it is when the vault locks, the copy deleted.
      */
     private suspend fun reseal(file: File, keys: VaultKeys): Outcome {
-        // Files are sealed to P-256 pairs only for now; the vault holds no other kind yet.
-        val target = keys.recipient as? P256Recipient ?: return Outcome.NOT_WRITTEN
+        val target = SealedFormat.versionFor(keys.recipient)
         // Taken before the file is opened: a file replaced between the two would pass as unchanged.
         // Its identity on storage too: a file put in place by a rename is a new one, even when
         // its time, to the second, and its padded length are the same.
@@ -205,7 +209,7 @@ class VaultRekeyer(
             }
         }
         sealed.use { source ->
-            if (source.sealedTo.encoded.contentEquals(keys.recipient.encoded) && source.version == SealedFormat.VERSION) return Outcome.CURRENT
+            if (source.sealedTo.encoded.contentEquals(keys.recipient.encoded) && source.version == target) return Outcome.CURRENT
             // Without room for the copy, the write would fill the storage to the last byte, at every
             // unlock. A small file asks little room: a re-keying must get through them on a full phone.
             val media = file.parentFile?.name == "media"
@@ -227,7 +231,7 @@ class VaultRekeyer(
             } catch (e: Exception) {
                 return Outcome.NOT_WRITTEN
             }
-            val out = SealedOutputStream(raw.buffered(256 * 1024), target, quantum = quantum)
+            val out = SealedOutputStream(raw.buffered(256 * 1024), keys.recipient, quantum = quantum)
             // A copy given up is dropped as it stands, with no final chunk and no sync, then deleted.
             fun drop() {
                 raw.abandon()

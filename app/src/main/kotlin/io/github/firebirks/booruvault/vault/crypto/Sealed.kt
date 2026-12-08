@@ -12,7 +12,6 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.PrivateKey
-import java.security.PublicKey
 import java.security.interfaces.ECPublicKey
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -86,17 +85,26 @@ class HybridKeys(
 }
 
 /**
- * A file sealed to the vault's public key: ECIES (P-256 ECDH, HKDF-SHA256) wrapping a chunked
+ * A file sealed to the vault's public key: a key encapsulation and HKDF-SHA256 wrapping a chunked
  * AES-256-GCM stream in the style of the STREAM construction.
  *
  * Anyone holding the public key can write one, which is what lets downloads land in the vault
  * while it is locked; only the private key, unlocked by the password, can read it back.
  *
+ * The KEM is ECIES on P-256 in versions 1 and 2, and the hybrid of ECDH on P-384 and ML-KEM-1024
+ * in version 3, which is written for a hybrid recipient: a file stays secret unless both are
+ * broken. The stream key is derived from the KEM's secret, the salt, the header up to and
+ * including the ciphertext, and the recipient's encoding, under the label "BooruVault sealed
+ * stream v1" for versions 1 and 2 and "BooruVault sealed stream v3" for version 3.
+ *
  * Layout:
  * ```
  * "BVS1" | version(1) | chunkSize(4) | salt(16) | ephemeralKeyLength(2) | ephemeralKey(X.509)
+ *        | (version 3 only) kemCiphertextLength(2) | kemCiphertext
  * chunk 0 .. chunk n-1, each AES-GCM(plaintext[≤ chunkSize]) || tag(16)
  * ```
+ * In version 3 the ephemeral key is a P-384 key of exactly 120 bytes and the ciphertext is
+ * ML-KEM-1024's, exactly 1568; a reader refuses any other length.
  * The nonce of chunk i is prefix(7) || i(4) || last(1), so chunks cannot be reordered and a
  * file truncated on a chunk boundary fails authentication instead of reading short. The whole
  * header is the associated data of every chunk. Every chunk except the last is full, which
@@ -113,8 +121,11 @@ class HybridKeys(
 object SealedFormat {
     val MAGIC = byteArrayOf('B'.code.toByte(), 'V'.code.toByte(), 'S'.code.toByte(), '1'.code.toByte())
 
-    /** The version written: 2, padded. */
-    const val VERSION: Byte = 2
+    /** The version written for a hybrid recipient: 3, padded, with the hybrid KEM. */
+    const val VERSION: Byte = 3
+
+    /** The version written for a P-256 recipient, a locked vault not yet upgraded: 2, padded. */
+    const val P256_VERSION: Byte = 2
 
     /** The oldest version still read: 1, unpadded. */
     const val OLDEST_VERSION: Byte = 1
@@ -145,21 +156,35 @@ object SealedFormat {
     const val MAX_PADDING = 2 * MEDIA_QUANTUM
     private const val SALT = 16
     private const val PREFIX = 7
-    private val INFO = "BooruVault sealed stream v1".toByteArray()
+    private val INFO_V1 = "BooruVault sealed stream v1".toByteArray()
+    private val INFO_V3 = "BooruVault sealed stream v3".toByteArray()
 
-    internal class Header(val bytes: ByteArray, val version: Byte, val chunkSize: Int, val salt: ByteArray, val ephemeralKey: ByteArray) {
+    /** [kemCiphertext] is set from version 3 on. */
+    internal class Header(
+        val bytes: ByteArray,
+        val version: Byte,
+        val chunkSize: Int,
+        val salt: ByteArray,
+        val ephemeralKey: ByteArray,
+        val kemCiphertext: ByteArray? = null,
+    ) {
         val padded: Boolean get() = version >= 2
     }
 
+    /** The version a file sealed to [recipient] is written with. */
+    fun versionFor(recipient: Recipient): Byte = if (recipient is HybridRecipient) VERSION else P256_VERSION
+
     internal class StreamKey(val key: SecretKeySpec, val prefix: ByteArray)
 
-    internal fun newHeader(chunkSize: Int, ephemeralKey: ByteArray, version: Byte = VERSION): Header {
+    internal fun newHeader(chunkSize: Int, ephemeralKey: ByteArray, kemCiphertext: ByteArray?, version: Byte): Header {
         require(version in OLDEST_VERSION..VERSION) { "unknown sealed version $version" }
+        require((version == VERSION) == (kemCiphertext != null)) { "only version $VERSION carries a KEM ciphertext" }
         val salt = randomBytes(SALT)
-        val buffer = ByteBuffer.allocate(MAGIC.size + 1 + 4 + SALT + 2 + ephemeralKey.size)
+        val buffer = ByteBuffer.allocate(MAGIC.size + 1 + 4 + SALT + 2 + ephemeralKey.size + (if (kemCiphertext != null) 2 + kemCiphertext.size else 0))
         buffer.put(MAGIC).put(version).putInt(chunkSize).put(salt)
             .putShort(ephemeralKey.size.toShort()).put(ephemeralKey)
-        return Header(buffer.array(), version, chunkSize, salt, ephemeralKey)
+        if (kemCiphertext != null) buffer.putShort(kemCiphertext.size.toShort()).put(kemCiphertext)
+        return Header(buffer.array(), version, chunkSize, salt, ephemeralKey, kemCiphertext)
     }
 
     internal fun readHeader(input: RandomAccessFile): Header {
@@ -175,10 +200,25 @@ object SealedFormat {
         if (chunkSize !in 1024..(16 shl 20)) throw GeneralSecurityException("bad chunk size")
         val salt = ByteArray(SALT).also { buffer.get(it) }
         val keyLength = buffer.getShort().toInt() and 0xffff
+        if (version == VERSION) return readHybridHeader(input, fixed, chunkSize, salt, keyLength)
         if (keyLength !in 1..512) throw GeneralSecurityException("bad key length")
         val ephemeralKey = ByteArray(keyLength)
         input.readFully(ephemeralKey)
         return Header(fixed + ephemeralKey, version, chunkSize, salt, ephemeralKey)
+    }
+
+    /** Version 3 is strict: exact lengths, and a canonical P-384 key. */
+    private fun readHybridHeader(input: RandomAccessFile, fixed: ByteArray, chunkSize: Int, salt: ByteArray, keyLength: Int): Header {
+        if (keyLength != EcCurve.P384.spkiBytes) throw GeneralSecurityException("bad key length")
+        val ephemeralKey = ByteArray(keyLength)
+        input.readFully(ephemeralKey)
+        EcKeys.publicKey(ephemeralKey, EcCurve.P384)
+        val lengthField = ByteArray(2)
+        input.readFully(lengthField)
+        if ((ByteBuffer.wrap(lengthField).getShort().toInt() and 0xffff) != MlKem.CIPHERTEXT_BYTES) throw GeneralSecurityException("bad ciphertext length")
+        val kemCiphertext = ByteArray(MlKem.CIPHERTEXT_BYTES)
+        input.readFully(kemCiphertext)
+        return Header(fixed + ephemeralKey + lengthField + kemCiphertext, VERSION, chunkSize, salt, ephemeralKey, kemCiphertext)
     }
 
     /**
@@ -221,13 +261,17 @@ object SealedFormat {
         }
     }
 
-    internal fun streamKey(shared: ByteArray, header: Header, recipient: P256Recipient): StreamKey {
-        val material = Hkdf.derive(shared, header.salt, INFO + header.bytes + recipient.encoded, 32 + PREFIX)
-        shared.fill(0)
-        val key = SecretKeySpec(material, 0, 32, "AES")
-        val prefix = material.copyOfRange(32, 32 + PREFIX)
-        material.fill(0)
-        return StreamKey(key, prefix)
+    /** Derives the stream's key from the KEM's secret [ikm], which it wipes. */
+    internal fun streamKey(ikm: ByteArray, header: Header, recipient: Recipient): StreamKey {
+        val label = if (header.version == VERSION) INFO_V3 else INFO_V1
+        var material: ByteArray? = null
+        try {
+            material = Hkdf.derive(ikm, header.salt, label + header.bytes + recipient.encoded, 32 + PREFIX)
+            return StreamKey(SecretKeySpec(material, 0, 32, "AES"), material.copyOfRange(32, 32 + PREFIX))
+        } finally {
+            ikm.fill(0)
+            material?.fill(0)
+        }
     }
 
     internal fun nonce(prefix: ByteArray, index: Long, last: Boolean): GCMParameterSpec {
@@ -239,15 +283,16 @@ object SealedFormat {
 
 /**
  * Writes a sealed stream. Closing it pads the file to a multiple of [quantum] and writes the
- * final chunk; a stream abandoned midway stays unreadable. [version] is the format written:
- * tests write version 1 to check it still reads.
+ * final chunk; a stream abandoned midway stays unreadable. [version] is the format written: 3
+ * for a hybrid recipient and no other, 2 for a P-256 one, which tests may also give 1 to check
+ * that it still reads.
  */
 class SealedOutputStream(
     private val out: OutputStream,
-    private val recipient: P256Recipient,
+    private val recipient: Recipient,
     chunkSize: Int = SealedFormat.DEFAULT_CHUNK,
     private val quantum: Int = SealedFormat.MEDIA_QUANTUM,
-    version: Byte = SealedFormat.VERSION,
+    version: Byte = SealedFormat.versionFor(recipient),
 ) : OutputStream() {
     private val header: SealedFormat.Header
     private val streamKey: SealedFormat.StreamKey
@@ -263,9 +308,19 @@ class SealedOutputStream(
         private set
 
     init {
-        val ephemeral = EcKeys.generate(EcCurve.P256)
-        header = SealedFormat.newHeader(chunkSize, ephemeral.public.encoded, version)
-        streamKey = SealedFormat.streamKey(EcKeys.agree(ephemeral.private, recipient.key), header, recipient)
+        require((version == SealedFormat.VERSION) == (recipient is HybridRecipient)) { "version $version cannot be written for this recipient" }
+        when (recipient) {
+            is HybridRecipient -> {
+                val encapsulated = HybridKem.encapsulate(recipient.key)
+                header = SealedFormat.newHeader(chunkSize, encapsulated.ephemeralKey, encapsulated.kemCiphertext, version)
+                streamKey = SealedFormat.streamKey(encapsulated.ikm, header, recipient)
+            }
+            is P256Recipient -> {
+                val ephemeral = EcKeys.generate(EcCurve.P256)
+                header = SealedFormat.newHeader(chunkSize, ephemeral.public.encoded, null, version)
+                streamKey = SealedFormat.streamKey(EcKeys.agree(ephemeral.private, recipient.key), header, recipient)
+            }
+        }
         out.write(header.bytes)
     }
 
@@ -346,7 +401,7 @@ class SealedOutputStream(
 class SealedFile(file: File, keys: VaultKeys) : Closeable {
     private val raf = RandomAccessFile(file, "r")
     private val header: SealedFormat.Header
-    private var streamKey: SealedFormat.StreamKey
+    private lateinit var streamKey: SealedFormat.StreamKey
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     private val cipherChunk: Int
     private val chunkCount: Long
@@ -369,7 +424,6 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
         try {
             header = SealedFormat.readHeader(raf)
             version = header.version
-            val ephemeral = EcKeys.legacyP256PublicKey(header.ephemeralKey)
             cipherChunk = header.chunkSize + SealedFormat.TAG
             fileLength = raf.length()
             val body = fileLength - header.bytes.size
@@ -380,17 +434,20 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
             val sealedLength = body - chunkCount * SealedFormat.TAG
             ciphertext = ByteArray(cipherChunk)
             plain = ByteArray(header.chunkSize)
-            // Every file is P-256 for now: only the P-256 pairs among the current and retired ones can open it.
-            val candidates = (listOf(keys) + keys.retired).filterIsInstance<P256Keys>()
-            if (candidates.isEmpty()) throw GeneralSecurityException("no P-256 key pair to open the file with")
-            streamKey = streamKeyFor(candidates[0], ephemeral)
-            sealedTo = if (keys.retired.isEmpty()) {
+            // Only the pairs of the file's kind, among the current and retired ones, can open it.
+            val all = listOf(keys) + keys.retired
+            val candidates = if (version == SealedFormat.VERSION) all.filterIsInstance<HybridKeys>() else all.filterIsInstance<P256Keys>()
+            if (candidates.isEmpty()) throw GeneralSecurityException("sealed to a key the vault no longer has")
+            sealedTo = if (candidates.size == 1) {
+                streamKey = streamKeyFor(candidates[0])
                 candidates[0].recipient
             } else {
                 // Nothing in the header says which pair a file is sealed to; the first chunk tells.
                 candidates.firstOrNull { candidate ->
-                    streamKey = streamKeyFor(candidate, ephemeral)
-                    runCatching { load(0) }.isSuccess
+                    runCatching {
+                        streamKey = streamKeyFor(candidate)
+                        load(0)
+                    }.isSuccess
                 }?.recipient ?: throw GeneralSecurityException("sealed to a key the vault no longer has")
             }
             size = if (header.padded) sealedLength - paddingLength(sealedLength) else sealedLength
@@ -423,8 +480,14 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
         return padding
     }
 
-    private fun streamKeyFor(candidate: P256Keys, ephemeral: PublicKey): SealedFormat.StreamKey =
-        SealedFormat.streamKey(EcKeys.agree(candidate.privateKey, ephemeral), header, candidate.recipient)
+    private fun streamKeyFor(candidate: VaultKeys): SealedFormat.StreamKey = when (candidate) {
+        is HybridKeys -> {
+            val kemCiphertext = header.kemCiphertext ?: throw GeneralSecurityException("no KEM ciphertext")
+            SealedFormat.streamKey(HybridKem.decapsulate(candidate.privateKey, header.ephemeralKey, kemCiphertext), header, candidate.recipient)
+        }
+        is P256Keys ->
+            SealedFormat.streamKey(EcKeys.agree(candidate.privateKey, EcKeys.legacyP256PublicKey(header.ephemeralKey)), header, candidate.recipient)
+    }
 
     /** Reads up to [length] bytes at [position]; returns -1 at the end. */
     @Synchronized
@@ -517,7 +580,7 @@ class SealedFile(file: File, keys: VaultKeys) : Closeable {
 /** Small whole files sealed to the vault: written atomically, readable only when unlocked. */
 object SealedBlob {
     /** One writer at a time for each file: two at once would write over each other's copy. */
-    fun write(file: File, recipient: P256Recipient, bytes: ByteArray) = synchronized(FileLocks.of(file)) {
+    fun write(file: File, recipient: Recipient, bytes: ByteArray) = synchronized(FileLocks.of(file)) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
         try {

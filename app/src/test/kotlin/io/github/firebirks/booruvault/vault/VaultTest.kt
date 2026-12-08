@@ -411,9 +411,9 @@ class VaultTest {
 
         VaultRekeyer(root, vault, scope)
         withTimeout(20_000) {
-            while (SealedFormat.versionOf(media) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(media) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
             // The pass that left nothing behind says so, and the files are not looked over again.
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(0L, media.length() % SealedFormat.MEDIA_QUANTUM)
         assertArrayEquals(data, store.openMedia(store.items.value.single().id).use { it.readAll() })
@@ -422,7 +422,7 @@ class VaultTest {
         assertTrue(vault.keys!!.retired.isEmpty())
         listOf("meta", "thumbs").flatMap { File(root, it).listFiles()?.toList().orEmpty() }.plus(File(root, "index.bin"))
             .filter { it.isFile }.forEach {
-                assertEquals(it.name, SealedFormat.VERSION, SealedFormat.versionOf(it))
+                assertEquals(it.name, SealedFormat.P256_VERSION, SealedFormat.versionOf(it))
                 assertEquals(it.name, 0L, it.length() % SealedFormat.SMALL_QUANTUM)
             }
     }
@@ -450,8 +450,8 @@ class VaultTest {
         withTimeout(20_000) {
             // The whole one is brought to the current format; the cut one cannot be, and does
             // not stand in the way of the marker that spares the scan from then on.
-            while (SealedFormat.versionOf(whole) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(whole) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(1.toByte(), SealedFormat.versionOf(cut))
         assertTrue(File(root, "media").listFiles()!!.none { it.name.endsWith(".rekey") })
@@ -480,8 +480,8 @@ class VaultTest {
         withTimeout(20_000) {
             // The whole one is brought to the current format; the cut one ends where it ends at
             // every unlock, and must not stand in the way of the marker either.
-            while (SealedFormat.versionOf(whole) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(whole) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(1.toByte(), SealedFormat.versionOf(cut))
     }
