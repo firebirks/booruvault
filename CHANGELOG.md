@@ -6,6 +6,8 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Security
 - The vault no longer seals its files to a P-256 key. In the first days of December 2026 advisories put P-256 under suspicion, and a key recovered from the public key in `vault.json` would read the whole vault without the password. Files are now sealed to a hybrid of P-384 and ML-KEM-1024, a file staying secret unless both are broken, with a new file header (version 3).
 - A vault made by an earlier version is upgraded by itself the first time its password is entered, at unlock or in the prompt shown after a fingerprint unlock, which offers "Not now". The same password is used, the old keys are kept until every file has been re-sealed in the background, and files stay readable meanwhile. Biometric unlock is turned off by the upgrade, and its notice offers to turn it on again.
@@ -233,6 +235,7 @@ First release.
 - A built-in browser for logins and anti-bot checks.
 - 20 languages.
 
+[0.8.0]: https://github.com/firebirks/booruvault/releases/tag/v0.8.0
 [0.7.0]: https://github.com/firebirks/booruvault/releases/tag/v0.7.0
 [0.6.1]: https://github.com/firebirks/booruvault/releases/tag/v0.6.1
 [0.6.0]: https://github.com/firebirks/booruvault/releases/tag/v0.6.0
