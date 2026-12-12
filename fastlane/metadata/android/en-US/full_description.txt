@@ -4,6 +4,7 @@ Everything the app stores is encrypted: the files you download, your settings, y
 
 Vault
 • A password hardened with Argon2id, optional fingerprint unlock, auto-lock after a time in the background.
+• Files are sealed to a hybrid of P-384 and ML-KEM-1024, a post-quantum key encapsulation: a file stays secret unless both are broken.
 • Downloads are sealed to the vault's public key while they stream, so they can land even while the vault is locked and plaintext never touches storage.
 • Collections by tag query, filters, import from the device, export in clear on request.
 • Backup of the whole vault as one file, still encrypted, to keep elsewhere or to move to another phone.
