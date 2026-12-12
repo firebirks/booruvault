@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">सेटिंग पढ़ी नहीं जा सकीं और नए सिरे से शुरू होती हैं। फ़ाइल %1$s के रूप में रखी गई है</string>
     <string name="problem_backup_unreadable">यह फ़ाइल BooruVault का बैकअप नहीं है, या यह अधूरी या खराब है</string>
     <string name="problem_backup_newer">यह बैकअप ऐप के नए संस्करण से बनाया गया है। ऐप अपडेट करें, फिर इसे बहाल करें।</string>
-    <string name="problem_backup_key_changed">बैकअप बनाते समय पासवर्ड बदल दिया गया। बैकअप फिर से बनाएं।</string>
+    <string name="problem_backup_key_changed">बैकअप बनाते समय तिजोरी की कुंजियां बदल गईं (पासवर्ड बदलने या सुरक्षा अपडेट के कारण)। बैकअप फिर से बनाएं।</string>
     <string name="problem_unknown">त्रुटि: %1$s</string>
     <string name="rating_general">सामान्य</string>
     <string name="rating_sensitive">संवेदनशील</string>
@@ -137,7 +137,7 @@
     <string name="settings_section_about">जानकारी</string>
     <string name="settings_language">भाषा</string>
     <string name="language_system">फ़ोन की भाषा</string>
-    <string name="settings_about_text">सामग्री, सेटिंग, स्रोत, कुकी और डाउनलोड कतार को तिजोरी में AES-256-GCM से एन्क्रिप्ट किया जाता है, और कुंजियां ECDH P-256 से डिराइव की जाती हैं। निजी कुंजी Argon2id (64 MiB) से सुरक्षित है और, अगर चालू हो, तो Keystore की एक बायोमेट्रिक कुंजी से भी। ब्राउज़ की गई इमेज केवल मेमोरी में रहती हैं।</string>
+    <string name="settings_about_text">सामग्री, सेटिंग, स्रोत, कुकी और डाउनलोड कतार को तिजोरी में AES-256-GCM से एन्क्रिप्ट किया जाता है, और कुंजियां P-384 और ML-KEM-1024 दोनों के साथ मिलकर तय की जाती हैं। निजी कुंजी Argon2id (64 MiB) से सुरक्षित है और, अगर चालू हो, तो Keystore की एक बायोमेट्रिक कुंजी से भी। ब्राउज़ की गई इमेज केवल मेमोरी में रहती हैं।</string>
     <string name="settings_page_content">सामग्री फ़िल्टर</string>
     <string name="settings_page_browsing">ब्राउज़िंग और डाउनलोड</string>
     <string name="settings_browsing_summary">ग्रिड %1$s · प्रति पेज %2$d</string>
@@ -163,12 +163,32 @@
         <item quantity="other">कम से कम %d वर्ण</item>
     </plurals>
     <string name="password_changed">पासवर्ड अपडेट हो गया</string>
-    <string name="password_change_rekey_note">वॉल्ट की कुंजी भी बदल दी जाती है। फिर हर फ़ाइल पृष्ठभूमि में नई कुंजी से दोबारा सील की जाती है; जब तक यह पूरा नहीं होता, पुराने पासवर्ड से खोली गई वॉल्ट की पुरानी प्रति उन फ़ाइलों को पढ़ सकती है जो अभी दोबारा सील नहीं हुईं। बायोमेट्रिक अनलॉक बंद हो जाता है और फिर से चालू किया जा सकता है।</string>
-    <string name="rekey_title">वॉल्ट को नई कुंजी से दोबारा सील किया जा रहा है</string>
+    <string name="password_change_rekey_note">तिजोरी की कुंजी भी बदल दी जाती है। फिर हर फ़ाइल पृष्ठभूमि में नई कुंजी से दोबारा सील की जाती है; जब तक यह पूरा नहीं होता, पुराने पासवर्ड से खोली गई तिजोरी की पुरानी प्रति उन फ़ाइलों को पढ़ सकती है जो अभी दोबारा सील नहीं हुईं। बायोमेट्रिक अनलॉक बंद हो जाता है और फिर से चालू किया जा सकता है।</string>
+    <string name="rekey_title">तिजोरी को नई कुंजी से दोबारा सील किया जा रहा है</string>
     <string name="repad_title">आकार छिपाने के लिए फ़ाइलें फिर से सील की जा रही हैं</string>
     <plurals name="rekey_progress">
         <item quantity="one">%2$d में से %1$d फ़ाइल। लॉक करने पर रुकता है; अगला अनलॉक इसे फिर शुरू करता है।</item>
         <item quantity="other">%2$d में से %1$d फ़ाइलें। लॉक करने पर रुकता है; अगला अनलॉक इसे फिर शुरू करता है।</item>
+    </plurals>
+    <string name="upgrade_lock_hint">पासवर्ड डालने से तिजोरी के एन्क्रिप्शन का सुरक्षा अपडेट पूरा हो जाता है।</string>
+    <string name="upgrade_password_title">सुरक्षा अपडेट पूरा करें</string>
+    <string name="upgrade_password_text">तिजोरी का एन्क्रिप्शन बदला जा रहा है: जो कर्व वह इस्तेमाल करता था, P-256, अब शायद सुरक्षित न रहे। नई कुंजियों को आपके पासवर्ड से लॉक करना ज़रूरी है, जो फ़िंगरप्रिंट से नहीं हो सकता।</string>
+    <string name="upgrade_password_action">अपडेट करें</string>
+    <string name="upgrade_failed">अपडेट सहेजा नहीं जा सका। अगली बार पासवर्ड डालने पर इसे फिर आज़माया जाएगा।</string>
+    <string name="upgrade_no_memory">अभी अपडेट पूरा करने के लिए पर्याप्त खाली मेमोरी नहीं है। दूसरे ऐप बंद करें और फिर कोशिश करें।</string>
+    <string name="upgrade_notice_title">एन्क्रिप्शन अपडेट हुआ</string>
+    <string name="upgrade_notice_text">तिजोरी अब P-256 की जगह P-384 और ML-KEM-1024 दोनों से एक साथ एन्क्रिप्ट होती है, क्योंकि P-256 अब शायद सुरक्षित न रहे। इसकी फ़ाइलें पृष्ठभूमि में दोबारा सील की जा रही हैं; सेटिंग में दिखता है कि कितना काम हो चुका है।</string>
+    <string name="upgrade_notice_backups">इस अपडेट से पहले बने बैकअप अब भी पुराने एन्क्रिप्शन का इस्तेमाल करते हैं। दोबारा सील होना पूरा होने के बाद नया बैकअप बनाएं और पुराने हटा दें।</string>
+    <string name="upgrade_notice_biometric">बायोमेट्रिक अनलॉक बंद कर दिया गया, क्योंकि उसमें पुरानी कुंजी थी।</string>
+    <string name="upgrade_title">तिजोरी को उसके नए एन्क्रिप्शन से दोबारा सील किया जा रहा है</string>
+    <string name="backup_upgrade_note">तिजोरी को अभी भी उसके नए एन्क्रिप्शन से दोबारा सील किया जा रहा है: अभी बना बैकअप उन फ़ाइलों के लिए पुराना एन्क्रिप्शन रखेगा जो अभी पूरी नहीं हुईं।</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d क्षतिग्रस्त फ़ाइल अब पढ़ी नहीं जा सकती थी और उसे पुरानी कुंजियों के साथ हटा दिया गया।</item>
+        <item quantity="other">%d क्षतिग्रस्त फ़ाइलें अब पढ़ी नहीं जा सकती थीं और उन्हें पुरानी कुंजियों के साथ हटा दिया गया।</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d फ़ाइल पढ़ी या लिखी नहीं जा सकी; अगली बार अनलॉक करने पर फिर आज़माई जाएगी।</item>
+        <item quantity="other">%d फ़ाइलें पढ़ी या लिखी नहीं जा सकीं; अगली बार अनलॉक करने पर फिर आज़माई जाएँगी।</item>
     </plurals>
     <string name="password_current_wrong">मौजूदा पासवर्ड गलत है</string>
     <string name="delete_vault_title">तिजोरी मिटाएं?</string>

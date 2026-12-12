@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Nie udało się odczytać ustawień, które zaczynają od nowa. Plik zachowano jako %1$s</string>
     <string name="problem_backup_unreadable">Ten plik nie jest kopią zapasową BooruVault albo jest niekompletny lub uszkodzony</string>
     <string name="problem_backup_newer">Tę kopię zapasową utworzyła nowsza wersja aplikacji. Zaktualizuj aplikację, a potem ją przywróć.</string>
-    <string name="problem_backup_key_changed">Hasło zostało zmienione w trakcie tworzenia kopii zapasowej. Utwórz kopię ponownie.</string>
+    <string name="problem_backup_key_changed">Klucze sejfu zmieniły się w trakcie tworzenia kopii zapasowej (przez zmianę hasła lub aktualizację zabezpieczeń). Utwórz kopię ponownie.</string>
     <string name="problem_unknown">Błąd: %1$s</string>
     <string name="rating_general">Ogólne</string>
     <string name="rating_sensitive">Wrażliwe</string>
@@ -141,7 +141,7 @@
     <string name="settings_section_about">Informacje</string>
     <string name="settings_language">Język</string>
     <string name="language_system">Język telefonu</string>
-    <string name="settings_about_text">Zawartość, ustawienia, źródła, pliki cookie i kolejka pobierania są szyfrowane w sejfie za pomocą AES-256-GCM, kluczami wyprowadzanymi przez ECDH P-256. Klucz prywatny jest chroniony przez Argon2id (64 MiB) oraz, jeśli włączono, przez biometryczny klucz w Keystore. Przeglądane obrazy pozostają wyłącznie w pamięci.</string>
+    <string name="settings_about_text">Zawartość, ustawienia, źródła, pliki cookie i kolejka pobierania są szyfrowane w sejfie za pomocą AES-256-GCM, kluczami uzgadnianymi łącznie przez P-384 i ML-KEM-1024. Klucz prywatny jest chroniony przez Argon2id (64 MiB) oraz, jeśli włączono, przez biometryczny klucz w Keystore. Przeglądane obrazy pozostają wyłącznie w pamięci.</string>
     <string name="settings_page_content">Filtr treści</string>
     <string name="settings_page_browsing">Przeglądanie i pobieranie</string>
     <string name="settings_browsing_summary">Siatka %1$s · %2$d na stronę</string>
@@ -181,6 +181,30 @@
         <item quantity="few">%1$d z %2$d plików. Zablokowanie wstrzymuje; następne odblokowanie wznawia.</item>
         <item quantity="many">%1$d z %2$d plików. Zablokowanie wstrzymuje; następne odblokowanie wznawia.</item>
         <item quantity="other">%1$d z %2$d pliku. Zablokowanie wstrzymuje; następne odblokowanie wznawia.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Wpisanie hasła kończy aktualizację zabezpieczeń szyfrowania sejfu.</string>
+    <string name="upgrade_password_title">Dokończ aktualizację zabezpieczeń</string>
+    <string name="upgrade_password_text">Szyfrowanie sejfu jest wymieniane: krzywa, której używało, P-256, może już nie być bezpieczna. Nowe klucze trzeba zablokować Twoim hasłem, czego odcisk palca nie potrafi.</string>
+    <string name="upgrade_password_action">Aktualizuj</string>
+    <string name="upgrade_failed">Nie udało się zapisać aktualizacji. Zostanie ponowiona przy następnym wpisaniu hasła.</string>
+    <string name="upgrade_no_memory">W tej chwili brakuje wolnej pamięci, aby dokończyć aktualizację. Zamknij inne aplikacje i spróbuj ponownie.</string>
+    <string name="upgrade_notice_title">Szyfrowanie zaktualizowane</string>
+    <string name="upgrade_notice_text">Sejf szyfruje teraz jednocześnie przez P-384 i ML-KEM-1024, zamiast przez P-256, który może już nie być bezpieczny. Jego pliki są w tle pieczętowane ponownie; w Ustawieniach widać, jak daleko to zaszło.</string>
+    <string name="upgrade_notice_backups">Kopie zapasowe wykonane przed tą aktualizacją nadal używają starego szyfrowania. Gdy ponowne pieczętowanie się skończy, utwórz nową kopię zapasową i usuń stare.</string>
+    <string name="upgrade_notice_biometric">Odblokowanie biometryczne zostało wyłączone, bo przechowywało stary klucz.</string>
+    <string name="upgrade_title">Ponowne pieczętowanie sejfu nowym szyfrowaniem</string>
+    <string name="backup_upgrade_note">Sejf jest jeszcze ponownie pieczętowany nowym szyfrowaniem: kopia zapasowa wykonana teraz zachowałaby stare szyfrowanie dla plików, które nie są jeszcze gotowe.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d uszkodzony plik nie dał się już odczytać i został usunięty razem ze starymi kluczami.</item>
+        <item quantity="few">%d uszkodzone pliki nie dały się już odczytać i zostały usunięte razem ze starymi kluczami.</item>
+        <item quantity="many">%d uszkodzonych plików nie dało się już odczytać i zostało usuniętych razem ze starymi kluczami.</item>
+        <item quantity="other">%d uszkodzonych plików nie dało się już odczytać i zostało usuniętych razem ze starymi kluczami.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d plik nie mógł zostać odczytany ani zapisany; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="few">%d pliki nie mogły zostać odczytane ani zapisane; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="many">%d plików nie mogło zostać odczytanych ani zapisanych; kolejna próba nastąpi przy następnym odblokowaniu.</item>
+        <item quantity="other">%d plików nie mogło zostać odczytanych ani zapisanych; kolejna próba nastąpi przy następnym odblokowaniu.</item>
     </plurals>
     <string name="password_current_wrong">Obecne hasło jest nieprawidłowe</string>
     <string name="delete_vault_title">Usunąć sejf?</string>

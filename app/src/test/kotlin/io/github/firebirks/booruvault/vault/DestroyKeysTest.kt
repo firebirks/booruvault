@@ -1,8 +1,12 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
-import io.github.firebirks.booruvault.vault.crypto.Recipient
-import io.github.firebirks.booruvault.vault.crypto.VaultKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
+import io.github.firebirks.booruvault.vault.crypto.P256Keys
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,13 +34,13 @@ class DestroyKeysTest {
         override fun getEncoded() = ByteArray(0)
     }
 
-    private val recipient = Recipient.fromEncoded(EcKeys.generate().public.encoded)
+    private val recipient = P256Recipient.fromEncoded(EcKeys.generate(EcCurve.P256).public.encoded)
 
     @Test
     fun theCurrentKeyAndEveryRetiredOneAreAskedToWipeThemselves() {
         val current = WipeableKey()
         val retired = listOf(WipeableKey(), WipeableKey())
-        val keys = VaultKeys(recipient, current, retired.map { VaultKeys(recipient, it) })
+        val keys = P256Keys(recipient, current, retired.map { P256Keys(recipient, it) })
 
         keys.destroyPrivateKeys()
 
@@ -47,11 +51,19 @@ class DestroyKeysTest {
     @Test
     fun aKeyThatCannotBeWipedStopsNoneOfTheOthers() {
         val last = WipeableKey()
-        val keys = VaultKeys(recipient, StubbornKey(), listOf(VaultKeys(recipient, StubbornKey()), VaultKeys(recipient, last)))
+        val keys = P256Keys(recipient, StubbornKey(), listOf(P256Keys(recipient, StubbornKey()), P256Keys(recipient, last)))
 
         keys.destroyPrivateKeys()
 
         assertTrue(last.wiped)
         assertFalse(keys.privateKey.isDestroyed)
+    }
+
+    @Test
+    fun aHybridPairWipesItsMlKemSeedOnDestroy() {
+        val pair = HybridKem.generate()
+        val keys = HybridKeys(HybridRecipient(pair.publicKey), pair.privateKey)
+        keys.destroyPrivateKeys()
+        assertTrue(pair.privateKey.kemSeed.all { it == 0.toByte() })
     }
 }

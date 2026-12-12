@@ -9,7 +9,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# BouncyCastle is used only through its lightweight Argon2 API; the provider classes it ships
+# BouncyCastle is used only through its lightweight Argon2, ML-KEM and EC math APIs; the provider classes it ships
 # reference JDK-only types.
 -dontwarn org.bouncycastle.**
 -dontwarn javax.naming.**

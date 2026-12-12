@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Die Einstellungen konnten nicht gelesen werden und beginnen von vorn. Die Datei wurde als %1$s aufbewahrt</string>
     <string name="problem_backup_unreadable">Diese Datei ist kein BooruVault-Backup, oder sie ist unvollständig oder beschädigt</string>
     <string name="problem_backup_newer">Dieses Backup wurde mit einer neueren Version der App erstellt. Aktualisiere die App und stelle es dann wieder her.</string>
-    <string name="problem_backup_key_changed">Das Passwort wurde geändert, während das Backup erstellt wurde. Erstelle das Backup erneut.</string>
+    <string name="problem_backup_key_changed">Die Schlüssel des Tresors haben sich geändert, während das Backup erstellt wurde (durch eine Passwortänderung oder das Sicherheitsupdate). Erstelle das Backup erneut.</string>
     <string name="problem_unknown">Fehler: %1$s</string>
     <string name="rating_general">Allgemein</string>
     <string name="rating_sensitive">Sensibel</string>
@@ -137,7 +137,7 @@
     <string name="settings_section_about">Über</string>
     <string name="settings_language">Sprache</string>
     <string name="language_system">Sprache des Telefons</string>
-    <string name="settings_about_text">Inhalte, Einstellungen, Quellen, Cookies und die Download-Warteschlange werden im Tresor mit AES-256-GCM verschlüsselt, mit über ECDH P-256 abgeleiteten Schlüsseln. Der private Schlüssel ist durch Argon2id (64 MiB) geschützt und, falls aktiviert, durch einen biometrischen Keystore-Schlüssel. Angesehene Bilder bleiben nur im Arbeitsspeicher.</string>
+    <string name="settings_about_text">Inhalte, Einstellungen, Quellen, Cookies und die Download-Warteschlange werden im Tresor mit AES-256-GCM verschlüsselt, mit gemeinsam über P-384 und ML-KEM-1024 vereinbarten Schlüsseln. Der private Schlüssel ist durch Argon2id (64 MiB) geschützt und, falls aktiviert, durch einen biometrischen Keystore-Schlüssel. Angesehene Bilder bleiben nur im Arbeitsspeicher.</string>
     <string name="settings_page_content">Inhaltsfilter</string>
     <string name="settings_page_browsing">Browsen und Downloads</string>
     <string name="settings_browsing_summary">Raster %1$s · %2$d pro Seite</string>
@@ -169,6 +169,26 @@
     <plurals name="rekey_progress">
         <item quantity="one">%1$d von %2$d Datei. Sperren hält es an; das nächste Entsperren setzt es fort.</item>
         <item quantity="other">%1$d von %2$d Dateien. Sperren hält es an; das nächste Entsperren setzt es fort.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Die Eingabe des Passworts schließt ein Sicherheitsupdate der Verschlüsselung des Tresors ab.</string>
+    <string name="upgrade_password_title">Sicherheitsupdate abschließen</string>
+    <string name="upgrade_password_text">Die Verschlüsselung des Tresors wird ersetzt: Die bisher verwendete Kurve P-256 ist möglicherweise nicht mehr sicher. Die neuen Schlüssel müssen mit deinem Passwort gesperrt werden, was ein Fingerabdruck nicht kann.</string>
+    <string name="upgrade_password_action">Aktualisieren</string>
+    <string name="upgrade_failed">Das Update konnte nicht gespeichert werden. Es wird beim nächsten Mal, wenn du das Passwort eingibst, erneut versucht.</string>
+    <string name="upgrade_no_memory">Es ist gerade nicht genug freier Speicher vorhanden, um das Update abzuschließen. Schließe andere Apps und versuche es erneut.</string>
+    <string name="upgrade_notice_title">Verschlüsselung aktualisiert</string>
+    <string name="upgrade_notice_text">Der Tresor verschlüsselt jetzt mit P-384 und ML-KEM-1024 zusammen, statt mit P-256, das möglicherweise nicht mehr sicher ist. Seine Dateien werden im Hintergrund neu versiegelt; in den Einstellungen siehst du, wie weit das ist.</string>
+    <string name="upgrade_notice_backups">Backups, die vor diesem Update erstellt wurden, verwenden noch die alte Verschlüsselung. Erstelle nach dem Neuversiegeln ein neues Backup und lösche die alten.</string>
+    <string name="upgrade_notice_biometric">Die biometrische Entsperrung wurde ausgeschaltet, da sie den alten Schlüssel enthielt.</string>
+    <string name="upgrade_title">Tresor wird mit der neuen Verschlüsselung neu versiegelt</string>
+    <string name="backup_upgrade_note">Der Tresor wird noch mit der neuen Verschlüsselung neu versiegelt: Ein jetzt erstelltes Backup würde für die noch nicht fertigen Dateien die alte Verschlüsselung behalten.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d beschädigte Datei konnte nicht mehr gelesen werden und wurde mit den alten Schlüsseln entfernt.</item>
+        <item quantity="other">%d beschädigte Dateien konnten nicht mehr gelesen werden und wurden mit den alten Schlüsseln entfernt.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d Datei konnte nicht gelesen oder geschrieben werden; es wird beim nächsten Entsperren erneut versucht.</item>
+        <item quantity="other">%d Dateien konnten nicht gelesen oder geschrieben werden; es wird beim nächsten Entsperren erneut versucht.</item>
     </plurals>
     <string name="password_current_wrong">Das aktuelle Passwort ist falsch</string>
     <string name="delete_vault_title">Tresor löschen?</string>

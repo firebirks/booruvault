@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">設定を読み込めなかったため、初期状態に戻りました。ファイルは %1$s として保存されています</string>
     <string name="problem_backup_unreadable">このファイルは BooruVault のバックアップではないか、不完全または破損しています</string>
     <string name="problem_backup_newer">このバックアップは、より新しいバージョンのアプリで作成されています。アプリを更新してから復元してください。</string>
-    <string name="problem_backup_key_changed">バックアップの作成中にパスワードが変更されました。もう一度バックアップを作成してください。</string>
+    <string name="problem_backup_key_changed">バックアップの作成中に保管庫の鍵が変わりました（パスワードの変更またはセキュリティ更新によるもの）。もう一度バックアップを作成してください。</string>
     <string name="problem_unknown">エラー：%1$s</string>
     <string name="rating_general">一般</string>
     <string name="rating_sensitive">センシティブ</string>
@@ -135,7 +135,7 @@
     <string name="settings_section_about">このアプリについて</string>
     <string name="settings_language">言語</string>
     <string name="language_system">端末の言語</string>
-    <string name="settings_about_text">コンテンツ、設定、ソース、Cookie、ダウンロードキューは、ECDH P-256 で導出した鍵を使って AES-256-GCM で暗号化され、保管庫に保存されます。秘密鍵は Argon2id（64 MiB）で保護され、有効にした場合は生体認証の Keystore 鍵でも保護されます。閲覧した画像はメモリ上にのみ保持されます。</string>
+    <string name="settings_about_text">コンテンツ、設定、ソース、Cookie、ダウンロードキューは、P-384 と ML-KEM-1024 を併用して取り決めた鍵を使って AES-256-GCM で暗号化され、保管庫に保存されます。秘密鍵は Argon2id（64 MiB）で保護され、有効にした場合は生体認証の Keystore 鍵でも保護されます。閲覧した画像はメモリ上にのみ保持されます。</string>
     <string name="settings_page_content">コンテンツフィルター</string>
     <string name="settings_page_browsing">閲覧とダウンロード</string>
     <string name="settings_browsing_summary">グリッド %1$s · 1ページ %2$d 件</string>
@@ -163,6 +163,24 @@
     <string name="repad_title">サイズを隠すためにファイルを封印し直しています</string>
     <plurals name="rekey_progress">
         <item quantity="other">%2$d件中%1$d件。ロックすると一時停止し、次のロック解除で再開します。</item>
+    </plurals>
+    <string name="upgrade_lock_hint">パスワードを入力すると、保管庫の暗号化のセキュリティ更新が完了します。</string>
+    <string name="upgrade_password_title">セキュリティ更新を完了する</string>
+    <string name="upgrade_password_text">保管庫の暗号化を置き換えています。これまで使っていた曲線 P-256 は、もはや安全ではない可能性があります。新しい鍵はパスワードでロックする必要があり、指紋ではそれができません。</string>
+    <string name="upgrade_password_action">更新</string>
+    <string name="upgrade_failed">更新を保存できませんでした。次回パスワードを入力したときに再試行します。</string>
+    <string name="upgrade_no_memory">現在、更新を完了するための空きメモリが足りません。ほかのアプリを閉じてからもう一度お試しください。</string>
+    <string name="upgrade_notice_title">暗号化を更新しました</string>
+    <string name="upgrade_notice_text">保管庫は、安全でなくなっている可能性のある P-256 に代えて、P-384 と ML-KEM-1024 を併用して暗号化するようになりました。ファイルはバックグラウンドで封印し直されています。進み具合は設定で確認できます。</string>
+    <string name="upgrade_notice_backups">この更新より前に作成したバックアップは、まだ古い暗号化のままです。封印し直しが終わったら、新しいバックアップを作成し、古いものを削除してください。</string>
+    <string name="upgrade_notice_biometric">生体認証によるロック解除は、古い鍵を保持していたためオフにしました。</string>
+    <string name="upgrade_title">保管庫を新しい暗号化で封印し直しています</string>
+    <string name="backup_upgrade_note">保管庫はまだ新しい暗号化で封印し直している最中です。今バックアップを作成すると、まだ終わっていないファイルは古い暗号化のままになります。</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="other">破損したファイル %d 件は読み取れなくなり、古い鍵とともに削除されました。</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="other">%d 件のファイルを読み取れないか書き込めませんでした。次回のロック解除時に再試行します。</item>
     </plurals>
     <string name="password_current_wrong">現在のパスワードが正しくありません</string>
     <string name="delete_vault_title">保管庫を削除しますか？</string>

@@ -19,7 +19,7 @@ No usage statistics, no identifiers, no logs of what you browse. The system make
 
 ## The backup you make yourself
 
-Settings can save the whole vault as one file, wherever you tell the system to put it. It is written without being decrypted, and holds what the vault holds, except the site cookies, the download queue and the fingerprint's copy of the key. The app sends it nowhere: where it goes after that is up to you. Outside the phone only the vault's password protects it, and whoever holds the file can try passwords on it at leisure, so a backup deserves a strong one.
+Settings can save the whole vault as one file, wherever you tell the system to put it. It is written without being decrypted, and holds what the vault holds, except the site cookies, the download queue and the fingerprint's copy of the key. The app sends it nowhere: where it goes after that is up to you. Outside the phone only the vault's password protects it, and whoever holds the file can try passwords on it at leisure, so a backup deserves a strong one. A backup keeps the encryption the vault had when it was made: one from before the vault moved to its current keys still uses the old ones, so once the vault has been re-sealed, make a new backup and delete the earlier ones.
 
 ## Who is responsible for your data
 

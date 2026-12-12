@@ -4,6 +4,7 @@ import io.github.firebirks.booruvault.booru.DefaultUserAgent
 import io.github.firebirks.booruvault.booru.SiteHeaders
 import io.github.firebirks.booruvault.booru.UserAgents
 import io.github.firebirks.booruvault.vault.SealedJson
+import io.github.firebirks.booruvault.vault.SealedRead
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
 import io.github.firebirks.booruvault.vault.crypto.Kdf
@@ -269,14 +270,14 @@ class RouteSeparationTest {
         val url = "https://cdn.donmai.us/original/a.jpg".toHttpUrl()
         // Stored again at once in the split form, with nothing from the old one.
         val keys = (vault.state.value as VaultState.Unlocked).keys
-        withTimeout(5_000) { while (stored.read(keys)?.jsonObject?.get("tor") == null) delay(20) }
+        withTimeout(5_000) { while ((stored.read(keys) as? SealedRead.Found)?.value?.jsonObject?.get("tor") == null) delay(20) }
 
         // Brought along either route, it cannot be told which: offered along neither.
         for (route in Route.entries) {
             assertTrue(jar.cookiesFor(route, url).isEmpty())
             assertNull(jar.userAgentFor(route, "cdn.donmai.us"))
         }
-        val split = stored.read(keys)!!.jsonObject
+        val split = (stored.read(keys) as SealedRead.Found).value.jsonObject
         assertTrue("nothing left in the old form", split["cookies"]?.jsonArray.orEmpty().isEmpty())
         for (share in listOf("tor", "direct")) {
             assertTrue(split.getValue(share).jsonObject["cookies"]?.jsonArray.orEmpty().isEmpty())

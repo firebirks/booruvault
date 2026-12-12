@@ -1,10 +1,14 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
-import io.github.firebirks.booruvault.vault.crypto.Recipient
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
+import io.github.firebirks.booruvault.vault.crypto.P256Keys
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedBlob
 import io.github.firebirks.booruvault.vault.crypto.SyncedFileOutputStream
-import io.github.firebirks.booruvault.vault.crypto.VaultKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,8 +22,9 @@ class SealedBlobTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val pair = EcKeys.generate()
-    private val keys = VaultKeys(Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val pair = EcKeys.generate(EcCurve.P256)
+    private val p256Keys = P256Keys(P256Recipient.fromEncoded(pair.public.encoded), pair.private)
+    private val keys = HybridKem.generate().let { HybridKeys(HybridRecipient(it.publicKey), it.privateKey) }
 
     @Test
     fun aSyncedStreamClosedAgainThrowsNothing() {
@@ -51,5 +56,13 @@ class SealedBlobTest {
         assertEquals(emptyList<Throwable>(), failures)
         val read = SealedBlob.read(file, keys)!!
         assertTrue(contents.any { it.contentEquals(read) })
+    }
+
+    @Test
+    fun aP256VaultStillWritesAndReadsABlob() {
+        val file = File(tmp.root, "config.bin")
+        SealedBlob.write(file, p256Keys.recipient, byteArrayOf(1, 2, 3))
+        assertEquals(2.toByte(), io.github.firebirks.booruvault.vault.crypto.SealedFormat.versionOf(file))
+        assertEquals(listOf<Byte>(1, 2, 3), SealedBlob.read(file, p256Keys)!!.toList())
     }
 }

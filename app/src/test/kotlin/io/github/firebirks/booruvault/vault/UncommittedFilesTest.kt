@@ -55,6 +55,8 @@ class UncommittedFilesTest {
         /** Unlocks, and returns once the list is read: by then the start's sweep is over. */
         suspend fun open(count: Int): List<VaultItem> {
             assertTrue(vault.unlock(password.toCharArray()))
+            // The list is read after the sweep, by the same coroutine; an empty list is there from the start.
+            withTimeout(10_000) { store.awaitLoaded() }
             return withTimeout(10_000) { store.items.first { it.size == count } }
         }
 

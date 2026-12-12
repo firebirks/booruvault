@@ -17,6 +17,7 @@ import io.github.firebirks.booruvault.util.toProblem
 import io.github.firebirks.booruvault.util.safeFileName
 import io.github.firebirks.booruvault.vault.MediaTooLargeException
 import io.github.firebirks.booruvault.vault.SealedJson
+import io.github.firebirks.booruvault.vault.SealedRead
 import io.github.firebirks.booruvault.vault.VaultItem
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultMissingException
@@ -291,7 +292,10 @@ class DownloadManager(
             // Still running from before the lock: the queue in memory is current.
             if (live) return
         }
-        val queue = saved.read(state.keys) ?: SavedQueue()
+        // A read cut short by a lock or a key swap leaves the queue as it was: the state that follows restores it.
+        val read = saved.read(state.keys, { vault.keys === state.keys })
+        if (read is SealedRead.Stale) return
+        val queue = (read as? SealedRead.Found)?.value ?: SavedQueue()
         synchronized(liveLock) { live = true }
         _paused.value = 0
         val stoppedTasks = queue.tasks.filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED }

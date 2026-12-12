@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Не вдалося прочитати налаштування, їх розпочато заново. Файл збережено як %1$s</string>
     <string name="problem_backup_unreadable">Цей файл не є резервною копією BooruVault або він неповний чи пошкоджений</string>
     <string name="problem_backup_newer">Цю резервну копію створено новішою версією застосунку. Оновіть застосунок, а потім відновіть її.</string>
-    <string name="problem_backup_key_changed">Пароль було змінено, поки створювалася резервна копія. Створіть копію знову.</string>
+    <string name="problem_backup_key_changed">Ключі сховища змінилися, поки створювалася резервна копія (через зміну пароля або оновлення безпеки). Створіть копію знову.</string>
     <string name="problem_unknown">Помилка: %1$s</string>
     <string name="rating_general">Загальний</string>
     <string name="rating_sensitive">Чутливий</string>
@@ -141,7 +141,7 @@
     <string name="settings_section_about">Про застосунок</string>
     <string name="settings_language">Мова</string>
     <string name="language_system">Мова телефону</string>
-    <string name="settings_about_text">Вміст, налаштування, джерела, cookie та черга завантажень шифруються у сховищі за допомогою AES-256-GCM, а ключі виводяться через ECDH P-256. Закритий ключ захищено Argon2id (64 MiB) і, якщо ввімкнено, біометричним ключем Keystore. Переглядувані зображення зберігаються лише в пам\'яті.</string>
+    <string name="settings_about_text">Вміст, налаштування, джерела, cookie та черга завантажень шифруються у сховищі за допомогою AES-256-GCM, а ключі узгоджуються спільно через P-384 і ML-KEM-1024. Закритий ключ захищено Argon2id (64 MiB) і, якщо ввімкнено, біометричним ключем Keystore. Переглядувані зображення зберігаються лише в пам\'яті.</string>
     <string name="settings_page_content">Фільтр вмісту</string>
     <string name="settings_page_browsing">Перегляд і завантаження</string>
     <string name="settings_browsing_summary">Сітка %1$s · %2$d на сторінку</string>
@@ -181,6 +181,30 @@
         <item quantity="few">%1$d із %2$d файлів. Блокування призупиняє; наступне розблокування продовжує.</item>
         <item quantity="many">%1$d із %2$d файлів. Блокування призупиняє; наступне розблокування продовжує.</item>
         <item quantity="other">%1$d із %2$d файлу. Блокування призупиняє; наступне розблокування продовжує.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Введення пароля завершує оновлення безпеки шифрування сховища.</string>
+    <string name="upgrade_password_title">Завершіть оновлення безпеки</string>
+    <string name="upgrade_password_text">Шифрування сховища замінюється: крива, яку воно використовувало, P-256, можливо, більше не безпечна. Нові ключі потрібно захистити вашим паролем, а відбиток пальця цього зробити не може.</string>
+    <string name="upgrade_password_action">Оновити</string>
+    <string name="upgrade_failed">Не вдалося зберегти оновлення. Його буде повторено під час наступного введення пароля.</string>
+    <string name="upgrade_no_memory">Зараз не вистачає вільної пам\'яті, щоб завершити оновлення. Закрийте інші застосунки й спробуйте ще раз.</string>
+    <string name="upgrade_notice_title">Шифрування оновлено</string>
+    <string name="upgrade_notice_text">Тепер сховище шифрується одразу двома способами, P-384 і ML-KEM-1024, замість P-256, який, можливо, більше не безпечний. Його файли перезапечатуються у фоні; у налаштуваннях видно, як далеко це зайшло.</string>
+    <string name="upgrade_notice_backups">Резервні копії, створені до цього оновлення, досі використовують старе шифрування. Коли перезапечатування завершиться, створіть нову резервну копію і видаліть старі.</string>
+    <string name="upgrade_notice_biometric">Біометричне розблокування вимкнено, бо воно зберігало старий ключ.</string>
+    <string name="upgrade_title">Перезапечатування сховища новим шифруванням</string>
+    <string name="backup_upgrade_note">Сховище ще перезапечатується новим шифруванням: резервна копія, створена зараз, збереже старе шифрування для ще не оброблених файлів.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d пошкоджений файл більше не вдалося прочитати, і його видалено разом зі старими ключами.</item>
+        <item quantity="few">%d пошкоджені файли більше не вдалося прочитати, і їх видалено разом зі старими ключами.</item>
+        <item quantity="many">%d пошкоджених файлів більше не вдалося прочитати, і їх видалено разом зі старими ключами.</item>
+        <item quantity="other">%d пошкодженого файлу більше не вдалося прочитати, і їх видалено разом зі старими ключами.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d файл не вдалося прочитати чи записати; наступну спробу буде здійснено під час наступного розблокування.</item>
+        <item quantity="few">%d файли не вдалося прочитати чи записати; наступну спробу буде здійснено під час наступного розблокування.</item>
+        <item quantity="many">%d файлів не вдалося прочитати чи записати; наступну спробу буде здійснено під час наступного розблокування.</item>
+        <item quantity="other">%d файлу не вдалося прочитати чи записати; наступну спробу буде здійснено під час наступного розблокування.</item>
     </plurals>
     <string name="password_current_wrong">Поточний пароль неправильний</string>
     <string name="delete_vault_title">Видалити сховище?</string>

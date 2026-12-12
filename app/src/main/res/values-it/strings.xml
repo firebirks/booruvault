@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Impossibile leggere le impostazioni, che ripartono da zero. Il file è stato conservato come %1$s</string>
     <string name="problem_backup_unreadable">Questo file non è un backup di BooruVault, oppure è incompleto o danneggiato</string>
     <string name="problem_backup_newer">Questo backup è stato creato da una versione più recente dell\'app. Aggiorna l\'app e poi ripristinalo.</string>
-    <string name="problem_backup_key_changed">La password è stata cambiata mentre il backup era in corso. Rifai il backup.</string>
+    <string name="problem_backup_key_changed">Le chiavi del vault sono cambiate mentre il backup era in corso (per un cambio di password o per l\'aggiornamento di sicurezza). Rifai il backup.</string>
     <string name="problem_unknown">Errore: %1$s</string>
     <string name="rating_general">Generale</string>
     <string name="rating_sensitive">Sensibile</string>
@@ -139,7 +139,7 @@
     <string name="settings_section_about">Informazioni</string>
     <string name="settings_language">Lingua</string>
     <string name="language_system">Lingua del telefono</string>
-    <string name="settings_about_text">Contenuti, impostazioni, fonti, cookie e coda dei download sono cifrati nel vault con AES-256-GCM, con chiavi derivate via ECDH P-256. La chiave privata è protetta da Argon2id (64 MiB) e, se attivo, da una chiave biometrica del Keystore. Le immagini sfogliate restano solo in memoria.</string>
+    <string name="settings_about_text">Contenuti, impostazioni, fonti, cookie e coda dei download sono cifrati nel vault con AES-256-GCM, con chiavi concordate tramite P-384 e ML-KEM-1024 insieme. La chiave privata è protetta da Argon2id (64 MiB) e, se attivo, da una chiave biometrica del Keystore. Le immagini sfogliate restano solo in memoria.</string>
     <string name="settings_page_content">Filtro contenuti</string>
     <string name="settings_page_browsing">Navigazione e download</string>
     <string name="settings_browsing_summary">Griglia %1$s · %2$d per pagina</string>
@@ -175,6 +175,28 @@
         <item quantity="one">%1$d file su %2$d. Il blocco la sospende; lo sblocco successivo la riprende.</item>
         <item quantity="many">%1$d file su %2$d. Il blocco la sospende; lo sblocco successivo la riprende.</item>
         <item quantity="other">%1$d file su %2$d. Il blocco la sospende; lo sblocco successivo la riprende.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Inserire la password completa un aggiornamento di sicurezza della cifratura del vault.</string>
+    <string name="upgrade_password_title">Completa l\'aggiornamento di sicurezza</string>
+    <string name="upgrade_password_text">La cifratura del vault viene sostituita: la curva che usava, P-256, potrebbe non essere più sicura. Le nuove chiavi vanno bloccate con la tua password, cosa che un\'impronta digitale non può fare.</string>
+    <string name="upgrade_password_action">Aggiorna</string>
+    <string name="upgrade_failed">Non è stato possibile salvare l\'aggiornamento. Verrà ritentato la prossima volta che inserisci la password.</string>
+    <string name="upgrade_no_memory">Al momento non c\'è abbastanza memoria libera per completare l\'aggiornamento. Chiudi le altre app e riprova.</string>
+    <string name="upgrade_notice_title">Cifratura aggiornata</string>
+    <string name="upgrade_notice_text">Ora il vault cifra con P-384 e ML-KEM-1024 insieme, al posto di P-256, che potrebbe non essere più sicuro. I suoi file vengono risigillati in background; in Impostazioni vedi a che punto è.</string>
+    <string name="upgrade_notice_backups">I backup fatti prima di questo aggiornamento usano ancora la vecchia cifratura. Quando la risigillatura è finita, fai un nuovo backup ed elimina quelli vecchi.</string>
+    <string name="upgrade_notice_biometric">Lo sblocco biometrico è stato disattivato, perché conteneva la vecchia chiave.</string>
+    <string name="upgrade_title">Risigillatura del vault con la nuova cifratura</string>
+    <string name="backup_upgrade_note">Il vault è ancora in corso di risigillatura con la nuova cifratura: un backup fatto ora manterrebbe la vecchia cifratura per i file non ancora pronti.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d file danneggiato non era più leggibile ed è stato rimosso insieme alle vecchie chiavi.</item>
+        <item quantity="many">%d file danneggiati non erano più leggibili e sono stati rimossi insieme alle vecchie chiavi.</item>
+        <item quantity="other">%d file danneggiati non erano più leggibili e sono stati rimossi insieme alle vecchie chiavi.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">Non è stato possibile leggere o scrivere %d file; verrà ritentato al prossimo sblocco.</item>
+        <item quantity="many">Non è stato possibile leggere o scrivere %d file; verranno ritentati al prossimo sblocco.</item>
+        <item quantity="other">Non è stato possibile leggere o scrivere %d file; verranno ritentati al prossimo sblocco.</item>
     </plurals>
     <string name="password_current_wrong">Password attuale errata</string>
     <string name="delete_vault_title">Eliminare il vault?</string>

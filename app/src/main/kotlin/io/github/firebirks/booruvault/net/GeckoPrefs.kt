@@ -92,8 +92,8 @@ object GeckoPrefs {
         "extensions.update.enabled" to false,
         "extensions.systemAddon.update.enabled" to false,
         "extensions.getAddons.cache.enabled" to false,
-        // Not in GeckoView 161, which has no predictor, plug-in installer, Normandy or updater:
-        // kept should a later one bring them back.
+        // Not in GeckoView 162, as they were not in 161: it has no predictor, plug-in installer,
+        // Normandy or updater. Kept should a later one bring them back.
         "network.predictor.enabled" to false,
         "media.gmp-provider.enabled" to false,
         "media.gmp-manager.updateEnabled" to false,
@@ -164,7 +164,7 @@ object GeckoPrefs {
 
     /**
      * The preferences of [base] without which the engine must not load a page: WebRTC, the proxy
-     * and its ways around, its own resolver and connections, WebAuthn. GeckoView 161 has each of
+     * and its ways around, its own resolver and connections, WebAuthn. GeckoView 162 has each of
      * them, so one it does not answer for is an engine that does not answer as it should.
      */
     val required: Set<String> = setOf(

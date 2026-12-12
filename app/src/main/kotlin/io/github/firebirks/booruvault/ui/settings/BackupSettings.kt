@@ -61,6 +61,7 @@ internal fun BackupRow() {
         pickerHold = null
         if (uri != null) container.backups.backUp(uri)
     }
+    val upgradeResealing by container.vault.upgradeResealing.collectAsStateWithLifecycle()
     val own = state.takeIf { !it.restoring }
     val running = own as? BackupState.Running
 
@@ -69,6 +70,7 @@ internal fun BackupRow() {
         supportingContent = {
             // Always there, so that what appears in it, an end or a failure, is said aloud.
             Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (upgradeResealing) Text(stringResource(R.string.backup_upgrade_note))
                 when (own) {
                     is BackupState.Running -> {
                         if (own.total > 0) {

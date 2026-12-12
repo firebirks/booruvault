@@ -14,30 +14,33 @@ import java.io.File
  */
 class SealedJson<T>(private val file: File, private val serializer: KSerializer<T>, private val json: Json) {
     /**
-     * The value kept, or null when there is no file. A file that cannot be read, or decoded, is
-     * set aside as `.corrupt` rather than written over on the next save, and [onUnreadable] is
-     * told of it, so that whoever starts afresh for want of it can say so.
+     * What there is to read. A file that cannot be read, or decoded, with keys that are still the
+     * vault's own is damaged: it is set aside as `.corrupt` rather than written over on the next
+     * save, [onUnreadable] is told of it, and the result is [SealedRead.Absent], so that whoever
+     * starts afresh for want of it can say so. A failure after [isCurrent] has turned false, the
+     * keys having been replaced or wiped by a lock or a key swap, says nothing about the file:
+     * it is left where it is, [onUnreadable] is not called, and the result is [SealedRead.Stale].
      */
-    fun read(keys: VaultKeys, onUnreadable: (Exception) -> Unit = {}): T? {
+    fun read(keys: VaultKeys, isCurrent: () -> Boolean = { true }, onUnreadable: (Exception) -> Unit = {}): SealedRead<T> {
         val bytes = try {
-            SealedBlob.read(file, keys)
+            SealedBlob.read(file, keys) ?: return SealedRead.Absent
         } catch (e: Exception) {
-            setAside(e, onUnreadable)
-            null
-        } ?: return null
+            return failed(e, isCurrent, onUnreadable)
+        }
         return try {
-            json.decodeFromString(serializer, bytes.decodeToString())
+            SealedRead.Found(json.decodeFromString(serializer, bytes.decodeToString()))
         } catch (e: Exception) {
-            setAside(e, onUnreadable)
-            null
+            failed(e, isCurrent, onUnreadable)
         } finally {
             bytes.fill(0)
         }
     }
 
-    private fun setAside(cause: Exception, onUnreadable: (Exception) -> Unit) {
+    private fun failed(cause: Exception, isCurrent: () -> Boolean, onUnreadable: (Exception) -> Unit): SealedRead<Nothing> {
+        if (!isCurrent()) return SealedRead.Stale
         file.moveOver(File(file.path + ".corrupt"))
         onUnreadable(cause)
+        return SealedRead.Absent
     }
 
     @Synchronized
@@ -62,4 +65,16 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
     fun delete() {
         file.delete()
     }
+}
+
+/** The outcome of [SealedJson.read]. */
+sealed interface SealedRead<out T> {
+    /** The value kept. */
+    class Found<T>(val value: T) : SealedRead<T>
+
+    /** No file, or one that was damaged and has been set aside. */
+    data object Absent : SealedRead<kotlin.Nothing>
+
+    /** The read failed after its keys stopped being the vault's: nothing is known of the file, read it again. */
+    data object Stale : SealedRead<kotlin.Nothing>
 }

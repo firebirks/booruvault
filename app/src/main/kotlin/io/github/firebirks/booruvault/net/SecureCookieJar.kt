@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.net
 
 import io.github.firebirks.booruvault.booru.SitePasses
 import io.github.firebirks.booruvault.vault.SealedJson
+import io.github.firebirks.booruvault.vault.SealedRead
 import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultState
 import kotlinx.coroutines.CoroutineScope
@@ -103,10 +104,20 @@ class SecureCookieJar(
 
     init {
         scope.launch(Dispatchers.IO) {
+            var last: VaultState? = null
             vault.state.collect { state ->
+                val swapped = last is VaultState.Unlocked && state is VaultState.Unlocked
+                last = state
                 when (state) {
                     is VaultState.Unlocked -> {
-                        val stored = store.read(state.keys)
+                        // The vault's keys swapped while it stayed open: a password change, an
+                        // upgrade, retired pairs dropped. What the jars hold is the session's, newer
+                        // than the file, which a save brings up to date under the new key.
+                        if (swapped && synchronized(lock) { loaded }) return@collect
+                        val read = store.read(state.keys, { vault.keys === state.keys })
+                        // Cut short by a lock or a key swap: the state that follows is read in its turn.
+                        if (read is SealedRead.Stale) return@collect
+                        val stored = (read as? SealedRead.Found)?.value
                         val legacy = stored != null && stored.direct == null && stored.tor == null &&
                             (stored.cookies.isNotEmpty() || stored.userAgents.isNotEmpty())
                         synchronized(lock) {

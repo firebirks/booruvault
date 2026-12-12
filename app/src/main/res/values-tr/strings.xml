@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">Ayarlar okunamadı ve baştan başlıyor. Dosya %1$s olarak saklandı</string>
     <string name="problem_backup_unreadable">Bu dosya bir BooruVault yedeği değil ya da eksik veya bozuk</string>
     <string name="problem_backup_newer">Bu yedek, uygulamanın daha yeni bir sürümüyle oluşturulmuş. Uygulamayı güncelleyin, ardından geri yükleyin.</string>
-    <string name="problem_backup_key_changed">Yedek oluşturulurken parola değiştirildi. Yedeği yeniden oluşturun.</string>
+    <string name="problem_backup_key_changed">Yedek oluşturulurken kasanın anahtarları değişti (parola değişikliği veya güvenlik güncellemesi nedeniyle). Yedeği yeniden oluşturun.</string>
     <string name="problem_unknown">Hata: %1$s</string>
     <string name="rating_general">Genel</string>
     <string name="rating_sensitive">Hassas</string>
@@ -137,7 +137,7 @@
     <string name="settings_section_about">Hakkında</string>
     <string name="settings_language">Dil</string>
     <string name="language_system">Telefonun dili</string>
-    <string name="settings_about_text">İçerik, ayarlar, kaynaklar, çerezler ve indirme kuyruğu kasada AES-256-GCM ile şifrelenir; anahtarlar ECDH P-256 ile türetilir. Özel anahtar Argon2id (64 MiB) ile ve etkinse biyometrik bir Keystore anahtarıyla korunur. Göz atılan görseller yalnızca bellekte kalır.</string>
+    <string name="settings_about_text">İçerik, ayarlar, kaynaklar, çerezler ve indirme kuyruğu kasada AES-256-GCM ile şifrelenir; anahtarlar P-384 ve ML-KEM-1024 birlikte kullanılarak belirlenir. Özel anahtar Argon2id (64 MiB) ile ve etkinse biyometrik bir Keystore anahtarıyla korunur. Göz atılan görseller yalnızca bellekte kalır.</string>
     <string name="settings_page_content">İçerik filtresi</string>
     <string name="settings_page_browsing">Gezinme ve indirmeler</string>
     <string name="settings_browsing_summary">%1$s ızgara · sayfa başına %2$d</string>
@@ -169,6 +169,26 @@
     <plurals name="rekey_progress">
         <item quantity="one">%2$d dosyadan %1$d. Kilitlemek duraklatır; sonraki kilit açma sürdürür.</item>
         <item quantity="other">%2$d dosyadan %1$d. Kilitlemek duraklatır; sonraki kilit açma sürdürür.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Parolayı girmek, kasanın şifrelemesine ait bir güvenlik güncellemesini tamamlar.</string>
+    <string name="upgrade_password_title">Güvenlik güncellemesini tamamla</string>
+    <string name="upgrade_password_text">Kasanın şifrelemesi değiştiriliyor: kullandığı eğri olan P-256 artık güvenli olmayabilir. Yeni anahtarların parolanızla kilitlenmesi gerekir; bunu parmak izi yapamaz.</string>
+    <string name="upgrade_password_action">Güncelle</string>
+    <string name="upgrade_failed">Güncelleme kaydedilemedi. Parolayı bir sonraki girdiğinizde yeniden denenecek.</string>
+    <string name="upgrade_no_memory">Güncellemeyi tamamlamak için şu anda yeterli boş bellek yok. Diğer uygulamaları kapatıp yeniden deneyin.</string>
+    <string name="upgrade_notice_title">Şifreleme güncellendi</string>
+    <string name="upgrade_notice_text">Kasa artık güvenli olmayabilecek P-256 yerine P-384 ve ML-KEM-1024 ile birlikte şifreleniyor. Dosyaları arka planda yeniden mühürleniyor; Ayarlar ne kadarının bittiğini gösterir.</string>
+    <string name="upgrade_notice_backups">Bu güncellemeden önce alınan yedekler hâlâ eski şifrelemeyi kullanır. Yeniden mühürleme bittiğinde yeni bir yedek alın ve eskileri silin.</string>
+    <string name="upgrade_notice_biometric">Biyometrik kilit açma, eski anahtarı tuttuğu için kapatıldı.</string>
+    <string name="upgrade_title">Kasa yeni şifrelemesiyle yeniden mühürleniyor</string>
+    <string name="backup_upgrade_note">Kasa hâlâ yeni şifrelemesiyle yeniden mühürleniyor: şimdi alınan bir yedek, henüz bitmemiş dosyalar için eski şifrelemeyi korur.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d hasarlı dosya artık okunamadı ve eski anahtarlarla birlikte silindi.</item>
+        <item quantity="other">%d hasarlı dosya artık okunamadı ve eski anahtarlarla birlikte silindi.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d dosya okunamadı veya yazılamadı; bir sonraki kilit açmada yeniden denenecek.</item>
+        <item quantity="other">%d dosya okunamadı veya yazılamadı; bir sonraki kilit açmada yeniden denenecek.</item>
     </plurals>
     <string name="password_current_wrong">Mevcut parola yanlış</string>
     <string name="delete_vault_title">Kasa silinsin mi?</string>

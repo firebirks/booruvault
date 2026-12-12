@@ -99,6 +99,8 @@ import io.github.firebirks.booruvault.ui.vault.MIN_PASSWORD
 import io.github.firebirks.booruvault.ui.vault.enrollBiometric
 import io.github.firebirks.booruvault.vault.BiometricKey
 import io.github.firebirks.booruvault.util.Problem
+import io.github.firebirks.booruvault.vault.RekeyKind
+import io.github.firebirks.booruvault.vault.KdfMemoryException
 import io.github.firebirks.booruvault.vault.VaultHeaderException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -337,16 +339,37 @@ private fun VaultSettings() {
         modifier = Modifier.clickable { changePassword = true },
     )
     val rekey by container.rekeyer.progress.collectAsStateWithLifecycle()
-    rekey?.let { progress ->
+    val held by container.rekeyer.held.collectAsStateWithLifecycle()
+    val rekeyPending by container.vault.rekeyPending.collectAsStateWithLifecycle()
+    val upgradeResealing by container.vault.upgradeResealing.collectAsStateWithLifecycle()
+    // A run over nothing (a vault with nothing in an older format) is no run to show.
+    val run = rekey?.takeIf { it.total > 0 }
+    // Only once no run is under way: a run retries what it holds, so "at the next unlock" is true only after it stopped.
+    val showHeld = held > 0 && rekeyPending && rekey == null
+    if (run != null || showHeld) {
         ListItem(
-            headlineContent = { Text(stringResource(if (progress.rekeying) R.string.rekey_title else R.string.repad_title)) },
+            headlineContent = {
+                Text(
+                    stringResource(
+                        when (run?.kind) {
+                            RekeyKind.UPGRADE -> R.string.upgrade_title
+                            RekeyKind.FORMAT -> R.string.repad_title
+                            null -> if (upgradeResealing) R.string.upgrade_title else R.string.rekey_title
+                            RekeyKind.PASSWORD -> R.string.rekey_title
+                        },
+                    ),
+                )
+            },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(pluralStringResource(R.plurals.rekey_progress, progress.total, progress.done, progress.total))
-                    LinearProgressIndicator(
-                        progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (run != null) {
+                        Text(pluralStringResource(R.plurals.rekey_progress, run.total, run.done, run.total))
+                        LinearProgressIndicator(
+                            progress = { run.done.toFloat() / run.total },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (showHeld) Text(pluralStringResource(R.plurals.rekey_held, held, held))
                 }
             },
         )
@@ -657,6 +680,7 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
     val valid = old.isNotEmpty() && new.length >= MIN_PASSWORD && new == confirm
     val changed = stringResource(R.string.password_changed)
     val headerMismatch = stringResource(R.string.vault_header_mismatch)
+    val noMemory = stringResource(R.string.upgrade_no_memory)
     val tooShort = new.isNotEmpty() && new.length < MIN_PASSWORD
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
@@ -689,6 +713,12 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
                     } catch (_: VaultHeaderException) {
                         working = false
                         Toast.makeText(context, headerMismatch, Toast.LENGTH_LONG).show()
+                        onDismiss()
+                        return@launch
+                    } catch (_: KdfMemoryException) {
+                        // Not enough memory to turn a password into the key; nothing was changed.
+                        working = false
+                        Toast.makeText(context, noMemory, Toast.LENGTH_LONG).show()
                         onDismiss()
                         return@launch
                     } catch (e: IOException) {

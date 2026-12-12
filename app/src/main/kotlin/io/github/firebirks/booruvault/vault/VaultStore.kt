@@ -10,6 +10,8 @@ import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
 import io.github.firebirks.booruvault.vault.crypto.SyncedFileOutputStream
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
+import io.github.firebirks.booruvault.vault.crypto.isSealedFormatFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,24 @@ import java.io.OutputStream
 import java.util.UUID
 
 class VaultMissingException : ProblemException(Problem.Code.NO_VAULT)
+
+/** What [VaultStore.repairMeta] did with a meta file no key of the vault reads. */
+internal enum class MetaRepair {
+    /** Written anew from what the vault still knows of its item. */
+    REBUILT,
+
+    /** Gone, with its item: nothing else in the vault knew it. */
+    DELETED,
+
+    /**
+     * Left as it is: changed since it was judged, the vault's keys changed meanwhile, or its
+     * media failed to read in a way that may pass.
+     */
+    CHANGED,
+
+    /** Left as it is: its new copy could not be written, on a full storage for one. */
+    NOT_WRITTEN,
+}
 class VaultLockedException : ProblemException(Problem.Code.VAULT_LOCKED)
 
 /** A download or import longer than [VaultStore.MAX_MEDIA_BYTES]: stopped where it stood. */
@@ -65,6 +85,8 @@ class VaultStore(
     scope: CoroutineScope,
     private val indexQuietMs: Long = 30_000,
     private val indexMaxWaitMs: Long = 120_000,
+    /** Runs just before the list is read after an unlock; lets a test land a lock in the read. */
+    private val beforeLoad: () -> Unit = {},
 ) {
     private val mediaDir = File(root, "media")
     private val thumbDir = File(root, "thumbs")
@@ -135,6 +157,7 @@ class VaultStore(
                         flushIndex()
                         _loading.value = true
                         try {
+                            beforeLoad()
                             load(state.keys)
                         } finally {
                             _loading.value = false
@@ -278,9 +301,20 @@ class VaultStore(
         }
     }
 
-    fun openMedia(id: String): SealedFile = SealedFile(File(mediaDir, checkId(id)), requireKeys())
+    fun openMedia(id: String): SealedFile = open(File(mediaDir, checkId(id)), requireKeys())
 
-    fun openThumbnail(id: String): SealedFile = SealedFile(File(thumbDir, checkId(id)), requireKeys())
+    fun openThumbnail(id: String): SealedFile = open(File(thumbDir, checkId(id)), requireKeys())
+
+    /**
+     * Opens [file] with [keys]. One that fails once [keys] are no longer the vault's, wiped by a
+     * lock that landed meanwhile, failed for the lock, not for the file: [VaultLockedException].
+     */
+    internal fun open(file: File, keys: VaultKeys): SealedFile = try {
+        SealedFile(file, keys)
+    } catch (e: Exception) {
+        if (manager.keys !== keys) throw VaultLockedException()
+        throw e
+    }
 
     fun item(id: String): VaultItem? = _items.value.firstOrNull { it.id == id }
 
@@ -290,6 +324,10 @@ class VaultStore(
         val cached = try {
             if (indexFile.exists()) SealedFile(indexFile, keys).use { json.decodeFromStream(listSerializer, it.inputStream()) } else null
         } catch (e: Exception) {
+            // Failed after the keys stopped being the vault's, wiped by a lock or replaced: nothing
+            // is known of the index, which must not be rebuilt from metadata the same keys cannot
+            // read either. The state that follows is loaded in its turn.
+            if (manager.keys !== keys) return
             null
         }
         _items.value = cached.orEmpty()
@@ -330,9 +368,111 @@ class VaultStore(
             accepted += item
         }
         if (!forceSave && accepted.isEmpty() && kept.size == current.size) return
+        // Read with keys a lock or a key swap took meanwhile: what did not read says nothing.
+        if (manager.keys !== keys) return
         _items.value = (kept + accepted).sortedByDescending { it.addedAt }
         indexChanged()
         if (atOnce) flushIndex()
+    }
+
+    /**
+     * For [VaultRekeyer]: [file], a meta file that no key of the vault reads any more, as
+     * [snapshot] found it. Its item is not lost with it while the vault still knows it: the meta
+     * file is written anew, sealed to the current key, from the item the list holds, which the
+     * index brought; without one, from its media, if that reads with [keys]. Only an item known
+     * nowhere, whose media is gone or fails the format's own checks, goes with its meta file,
+     * which is then deleted. Each under the meta file's lock, and only while it is as [snapshot]
+     * found it. A meta file changed meanwhile, keys the vault no longer holds, or media that failed
+     * to read in a way that may pass, leave it as it is: [MetaRepair.CHANGED]; a new copy that
+     * could not be written leaves it too: [MetaRepair.NOT_WRITTEN]. Nothing is thrown.
+     */
+    internal suspend fun repairMeta(file: File, snapshot: FileSnapshot, keys: VaultKeys): MetaRepair {
+        val id = file.name
+        if (!ID.matches(id) || file.absoluteFile.parentFile != metaDir.absoluteFile) return MetaRepair.CHANGED
+        awaitLoaded()
+        if (manager.keys !== keys) return MetaRepair.CHANGED
+        val listed = item(id)
+        // Dated as the meta file was, which nothing re-sealed: the media's time is the re-sealing's.
+        val item = listed ?: when (val read = readMedia(id, keys, snapshot.lastModified)) {
+            is MediaRead.Item -> read.item
+            MediaRead.Unknown -> return MetaRepair.CHANGED
+            MediaRead.Unreadable -> {
+                // With keys taken meanwhile, a failure says nothing of the file.
+                if (manager.keys !== keys) return MetaRepair.CHANGED
+                return if (deleteIfUnchanged(file, snapshot)) MetaRepair.DELETED else MetaRepair.CHANGED
+            }
+        }
+        val outcome = withContext(Dispatchers.IO) {
+            val tmp = File(metaDir, "$id.tmp")
+            try {
+                manager.sealing { recipient ->
+                    val bytes = json.encodeToString(VaultItem.serializer(), item).toByteArray()
+                    try {
+                        SealedOutputStream(SyncedFileOutputStream(tmp).buffered(), recipient, quantum = SealedFormat.SMALL_QUANTUM).use { it.write(bytes) }
+                    } finally {
+                        bytes.fill(0)
+                    }
+                    val moved = synchronized(FileLocks.of(file)) { snapshot.matches(file) && tmp.moveOver(file) }
+                    if (!moved) tmp.delete()
+                    if (moved) MetaRepair.REBUILT else MetaRepair.CHANGED
+                } ?: MetaRepair.CHANGED
+            } catch (e: CancellationException) {
+                tmp.delete()
+                throw e
+            } catch (e: Exception) {
+                // No room for the copy, for one: the damaged file stays where it is, for the next try.
+                tmp.delete()
+                MetaRepair.NOT_WRITTEN
+            }
+        }
+        // An item the list did not hold is listed from its new meta file, as one committed is.
+        if (outcome == MetaRepair.REBUILT && listed == null) reconcileRequests.trySend(Unit)
+        return outcome
+    }
+
+    /** What an item's media tells of it, for [repairMeta]. */
+    private sealed interface MediaRead {
+        /** The least of the item: see [readMedia]. */
+        class Item(val item: VaultItem) : MediaRead
+
+        /** Gone, or failing the format's own checks: no later read will mend it. */
+        data object Unreadable : MediaRead
+
+        /** A read that failed in a way that may pass: nothing is known of the media. */
+        data object Unknown : MediaRead
+    }
+
+    /**
+     * The least of an item that [id]'s media tells, when it reads with [keys]: its size, its kind
+     * from its first bytes, and whether a thumbnail is there; dated [addedAt], or the media's own
+     * time when that is not known.
+     */
+    private fun readMedia(id: String, keys: VaultKeys, addedAt: Long): MediaRead {
+        val media = File(mediaDir, id)
+        if (!media.exists()) return MediaRead.Unreadable
+        return try {
+            SealedFile(media, keys).use { sealed ->
+                val head = ByteArray(minOf(sealed.size, SNIFF_BYTES.toLong()).toInt())
+                val (mime, extension) = try {
+                    if (head.isNotEmpty() && sealed.read(0, head, 0, head.size) != head.size) return MediaRead.Unreadable
+                    sniff(head)
+                } finally {
+                    head.fill(0)
+                }
+                MediaRead.Item(
+                    VaultItem(
+                        id = id,
+                        addedAt = addedAt.takeIf { it > 0 } ?: media.lastModified(),
+                        fileName = "$id.$extension",
+                        mimeType = mime,
+                        size = sealed.size,
+                        hasThumbnail = File(thumbDir, id).isFile,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            if (e.isSealedFormatFailure()) MediaRead.Unreadable else MediaRead.Unknown
+        }
     }
 
     /** The list in memory has moved on from the index: it is written once changes settle. */
@@ -375,11 +515,52 @@ class VaultStore(
 
     private fun VaultItem.postKey(): String? = if (sourceId != null && postId != null) "$sourceId/$postId" else null
 
+
     companion object {
         /** The most one media file may hold; a download or import past it is dropped. */
         const val MAX_MEDIA_BYTES = 2L shl 30
 
         internal val ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+        /** How much of a media file [sniff] looks at: an ISO-BMFF file's brands lie within it. */
+        internal const val SNIFF_BYTES = 32
+
+        private val AVIF_BRANDS = setOf("avif", "avis")
+        private val HEIF_BRANDS = setOf("heic", "heix", "heim", "heis", "mif1", "msf1")
+
+        /**
+         * The MIME type and extension of a file whose first bytes are [head]: the formats the vault
+         * takes in, else a generic one. An ISO-BMFF file is told by its brands: the major one, and
+         * for a generic HEIF one the compatible brands that follow, as far as [head] reaches.
+         */
+        internal fun sniff(head: ByteArray): Pair<String, String> {
+            fun at(offset: Int, vararg bytes: Int) = head.size >= offset + bytes.size && bytes.indices.all { head[offset + it] == bytes[it].toByte() }
+            fun brand(offset: Int) = String(head, offset, 4, Charsets.ISO_8859_1)
+            return when {
+                at(0, 0xff, 0xd8, 0xff) -> "image/jpeg" to "jpg"
+                at(0, 0x89, 0x50, 0x4e, 0x47) -> "image/png" to "png"
+                at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif" to "gif"
+                at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp" to "webp"
+                at(0, 0x1a, 0x45, 0xdf, 0xa3) -> "video/webm" to "webm"
+                at(0, 0x50, 0x4b, 0x03, 0x04) -> "application/zip" to "zip"
+                at(4, 0x66, 0x74, 0x79, 0x70) && head.size >= 12 -> {
+                    val major = brand(8)
+                    // The box's own length bounds its compatible brands, which follow the minor version.
+                    val boxLength = ((head[0].toInt() and 0xff) shl 24) or ((head[1].toInt() and 0xff) shl 16) or
+                        ((head[2].toInt() and 0xff) shl 8) or (head[3].toInt() and 0xff)
+                    val end = if (boxLength in 16..head.size) boxLength else head.size
+                    val compatible = (16..end - 4 step 4).map(::brand)
+                    when {
+                        major in AVIF_BRANDS -> "image/avif" to "avif"
+                        major in HEIF_BRANDS -> if (compatible.any { it in AVIF_BRANDS }) "image/avif" to "avif" else "image/heic" to "heic"
+                        major == "qt  " -> "video/quicktime" to "mov"
+                        else -> "video/mp4" to "mp4"
+                    }
+                }
+                at(0, 0x42, 0x4d) -> "image/bmp" to "bmp"
+                else -> "application/octet-stream" to "bin"
+            }
+        }
     }
 }
 

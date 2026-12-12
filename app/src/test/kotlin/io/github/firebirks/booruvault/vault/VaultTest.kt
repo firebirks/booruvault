@@ -1,6 +1,14 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.vault.crypto.HybridKem
+import io.github.firebirks.booruvault.vault.crypto.HybridKeys
+import io.github.firebirks.booruvault.vault.crypto.HybridPublicKey
+import io.github.firebirks.booruvault.vault.crypto.HybridRecipient
 import io.github.firebirks.booruvault.vault.crypto.Kdf
+import io.github.firebirks.booruvault.vault.crypto.P256Keys
+import io.github.firebirks.booruvault.vault.crypto.P256Recipient
+import io.github.firebirks.booruvault.vault.crypto.SealedBlob
+import io.github.firebirks.booruvault.vault.crypto.fromBase64
 import io.github.firebirks.booruvault.vault.crypto.SealedFile
 import io.github.firebirks.booruvault.vault.crypto.SealedFormat
 import io.github.firebirks.booruvault.vault.crypto.SealedOutputStream
@@ -37,7 +45,7 @@ class VaultTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fastKdf get() = Kdf.newParams(memoryKiB = 1024, iterations = 1)
 
@@ -65,8 +73,216 @@ class VaultTest {
         VaultManager(root, json).create("pw".toCharArray(), fastKdf)
         val file = File(root, "vault.json")
         val header = json.parseToJsonElement(file.readText()).jsonObject
-        file.writeText(json.encodeToString(JsonObject.serializer(), JsonObject(header + ("version" to JsonPrimitive(2)))))
+        file.writeText(json.encodeToString(JsonObject.serializer(), JsonObject(header + ("version" to JsonPrimitive(3)))))
         assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+    }
+
+    @Test
+    fun aNewVaultHasAVersion2HybridHeader() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        val header = json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText())
+        assertEquals(2, header.version)
+        assertTrue(vault.recipient is HybridRecipient)
+        HybridPublicKey.decode(header.publicKey.fromBase64())
+        assertTrue(vault.keys is HybridKeys)
+        vault.lock()
+        assertTrue(VaultManager(root, json).apply { unlock("pw".toCharArray()) }.keys is HybridKeys)
+    }
+
+    private fun fingerprintCipher(vault: VaultManager, made: LegacyVaults.Made) =
+        javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            .apply { init(javax.crypto.Cipher.DECRYPT_MODE, made.biometricKey, javax.crypto.spec.GCMParameterSpec(128, vault.biometricIv)) }
+
+    @Test
+    fun aVersion1VaultStillUnlocks() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf)
+        val vault = VaultManager(root, json)
+        assertEquals(VaultState.Locked, vault.state.value)
+        assertTrue(vault.recipient is P256Recipient)
+        val file = File(root, "blob")
+        SealedBlob.write(file, vault.recipient!!, byteArrayOf(1, 2, 3))
+        assertFalse(vault.unlock("wrong".toCharArray()))
+        assertTrue(vault.unlock("old pw".toCharArray()))
+        // The password entry upgrades it: hybrid keys now, the P-256 pair kept for what it sealed.
+        assertTrue(vault.keys is HybridKeys)
+        assertArrayEquals(byteArrayOf(1, 2, 3), SealedBlob.read(file, vault.keys!!))
+        assertEquals(made.keys.recipient.encoded.toList(), vault.keys!!.retired.single().recipient.encoded.toList())
+        assertEquals(2, json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText()).version)
+    }
+
+    @Test
+    fun aVersion1VaultWithRetiredPairsOpensThemAsP256() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 2, biometric = true)
+        val vault = VaultManager(root, json)
+        assertTrue(vault.rekeyPending.value)
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
+        val retired = vault.keys!!.retired
+        assertEquals(2, retired.size)
+        assertTrue(retired.all { it is P256Keys })
+        assertEquals(made.keys.retired.map { it.recipient.encoded.toList() }, retired.map { it.recipient.encoded.toList() })
+    }
+
+    @Test
+    fun aRetiredEntryOfAVersion1HeaderIsP256WhateverItsKindSays() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 1, biometric = true)
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(retired = header.retired.map { it.copy(kind = RetiredKey.HYBRID) })))
+        assertTrue(json.decodeFromString(VaultHeader.serializer(), headerFile.readText()).retired.all { it.kind == RetiredKey.HYBRID })
+
+        val vault = VaultManager(root, json)
+        assertTrue(vault.state.value is VaultState.Locked)
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
+        val retired = vault.keys!!.retired.single()
+        assertTrue(retired is P256Keys)
+        assertArrayEquals(made.keys.retired.single().recipient.encoded, retired.recipient.encoded)
+    }
+
+    @Test
+    fun aVersion2HeaderRelabelledVersion1IsDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        VaultManager(root, json).create("pw".toCharArray(), fastKdf)
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        // A hybrid key is no P-256 key, whatever the version says.
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(version = 1)))
+        val relabelled = VaultManager(root, json)
+        assertEquals(VaultState.Damaged, relabelled.state.value)
+        assertFalse(relabelled.unlock("pw".toCharArray()))
+    }
+
+    @Test
+    fun aPasswordChangeOnAVersion1VaultWritesVersion2AndRetiresTheP256Pairs() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "old pw", json, fastKdf, retired = 1)
+        val vault = VaultManager(root, json)
+        val oldBlob = File(root, "blob")
+        SealedBlob.write(oldBlob, vault.recipient!!, byteArrayOf(7))
+        assertTrue(vault.changePassword("old pw".toCharArray(), "new pw".toCharArray()))
+        val header = json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText())
+        assertEquals(2, header.version)
+        assertEquals(listOf("p256", "p256"), header.retired.map { it.kind })
+        val reopened = VaultManager(root, json)
+        assertTrue(reopened.unlock("new pw".toCharArray()))
+        assertEquals(2, reopened.keys!!.retired.size)
+        assertTrue(reopened.keys!!.retired.all { it is P256Keys })
+        assertArrayEquals(byteArrayOf(7), SealedBlob.read(oldBlob, reopened.keys!!))
+        assertTrue(made.keys.retired.single().recipient.encoded.contentEquals(reopened.keys!!.retired.last().recipient.encoded))
+    }
+
+    @Test
+    fun aSwappedMlKemHalfIsRefused() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        val own = vault.keys!!.recipient as HybridRecipient
+        vault.lock()
+        val other = HybridKem.generate().publicKey
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        val swapped = HybridPublicKey.of(own.key.ec, other.kem).encoded
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(publicKey = swapped.toBase64())))
+        val reopened = VaultManager(root, json)
+        try {
+            reopened.unlock("pw".toCharArray())
+            fail("a public key with another ML-KEM half must not unlock")
+        } catch (_: VaultHeaderException) {
+        }
+        assertTrue(reopened.state.value is VaultState.Locked)
+    }
+
+    @Test
+    fun aHybridKeyWithTrailingBytesMakesTheHeaderDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        VaultManager(root, json).create("pw".toCharArray(), fastKdf)
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        val longer = header.publicKey.fromBase64() + 0.toByte()
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(publicKey = longer.toBase64())))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+    }
+
+    @Test
+    fun aRetiredKeyOfAnUnknownKindMakesTheHeaderDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        assertTrue(vault.changePassword("pw".toCharArray(), "pw2".toCharArray()))
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        val odd = header.copy(retired = header.retired.map { it.copy(kind = "rsa") })
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), odd))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+    }
+
+    @Test
+    fun aRetiredKeyWhoseKindDoesNotFitItsPublicKeyMakesTheHeaderDamaged() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        assertTrue(vault.changePassword("pw".toCharArray(), "pw2".toCharArray()))
+        val headerFile = File(root, "vault.json")
+        val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
+        val flipped = header.copy(retired = header.retired.map { it.copy(kind = "p256") })
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), flipped))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+        val longer = header.copy(retired = header.retired.map { it.copy(publicKey = (it.publicKey.fromBase64() + 0.toByte()).toBase64()) })
+        headerFile.writeText(json.encodeToString(VaultHeader.serializer(), longer))
+        assertEquals(VaultState.Damaged, VaultManager(root, json).state.value)
+    }
+
+    @Test
+    fun aPasswordChangeRetiresAHybridPairAsHybrid() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("first".toCharArray(), fastKdf)
+        val oldRecipient = vault.recipient!!
+        val file = File(root, "blob")
+        SealedBlob.write(file, oldRecipient, byteArrayOf(5, 6))
+        assertTrue(vault.changePassword("first".toCharArray(), "second".toCharArray()))
+        val header = json.decodeFromString(VaultHeader.serializer(), File(root, "vault.json").readText())
+        assertEquals("hybrid", header.retired.single().kind)
+        assertArrayEquals(byteArrayOf(5, 6), SealedBlob.read(file, vault.keys!!))
+        vault.lock()
+        val reopened = VaultManager(root, json)
+        assertTrue(reopened.unlock("second".toCharArray()))
+        val retired = reopened.keys!!.retired.single()
+        assertTrue(retired is HybridKeys)
+        assertArrayEquals(oldRecipient.encoded, retired.recipient.encoded)
+        assertArrayEquals(byteArrayOf(5, 6), SealedBlob.read(file, reopened.keys!!))
+    }
+
+    @Test
+    fun aVersion1BiometricCopyStillUnlocks() = runBlocking {
+        val root = tmp.newFolder()
+        val made = LegacyVaults.create(root, "pw", json, fastKdf, biometric = true)
+        val vault = VaultManager(root, json)
+        assertTrue(vault.biometric.value)
+        val decrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            .apply { init(javax.crypto.Cipher.DECRYPT_MODE, made.biometricKey, javax.crypto.spec.GCMParameterSpec(128, vault.biometricIv)) }
+        assertTrue(vault.unlockWithBiometric(decrypt))
+        assertTrue(vault.keys is P256Keys)
+    }
+
+    @Test
+    fun enablingBiometricOnALockedVaultFails() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json)
+        vault.create("pw".toCharArray(), fastKdf)
+        vault.lock()
+        val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val encrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply { init(javax.crypto.Cipher.ENCRYPT_MODE, key) }
+        try {
+            vault.enableBiometric(encrypt)
+            fail("a locked vault has no key to wrap")
+        } catch (e: IllegalStateException) {
+            assertEquals("vault locked", e.message)
+        }
     }
 
     @Test
@@ -91,6 +307,21 @@ class VaultTest {
         assertTrue(reopened.state.value is VaultState.Locked)
         assertFalse(reopened.unlock("wrong".toCharArray()))
         assertTrue(reopened.unlock("correct horse".toCharArray()))
+    }
+
+    @Test
+    fun theSealingKeyIsDecodedOncePerHeader() = runBlocking {
+        val vault = VaultManager(tmp.newFolder(), json)
+        vault.create("first password".toCharArray(), fastKdf)
+        val first = vault.recipient!!
+        assertTrue(first === vault.recipient)
+        assertTrue(vault.changePassword("first password".toCharArray(), "second password".toCharArray()))
+        val second = vault.recipient!!
+        assertFalse(second === first)
+        assertTrue(second === vault.recipient)
+        // Locked, the header is the same: so is the key.
+        vault.lock()
+        assertTrue(second === vault.recipient)
     }
 
     @Test
@@ -122,7 +353,8 @@ class VaultTest {
 
         // An old copy of the header with the old password opens, but reads nothing.
         val stale = tmp.newFolder()
-        root.copyRecursively(stale)
+        // Only the sealed files: the index beside them may be mid-write, and is not what this reads.
+        File(root, "media").copyRecursively(File(stale, "media"))
         File(stale, "vault.json").writeBytes(oldHeader)
         val staleVault = VaultManager(stale, json)
         assertTrue(staleVault.unlock("first".toCharArray()))
@@ -381,7 +613,7 @@ class VaultTest {
         // Someone with write access swaps the public key for their own, keeping the wrapped private key.
         val headerFile = File(root, "vault.json")
         val header = json.decodeFromString(VaultHeader.serializer(), headerFile.readText())
-        val foreign = io.github.firebirks.booruvault.vault.crypto.EcKeys.generate().public.encoded
+        val foreign = HybridKem.generate().publicKey.encoded
         headerFile.writeText(json.encodeToString(VaultHeader.serializer(), header.copy(publicKey = foreign.toBase64())))
 
         val reopened = VaultManager(root, json)
@@ -396,8 +628,11 @@ class VaultTest {
     @Test
     fun filesOfTheUnpaddedFormatAreResealedAtUnlock() = runBlocking {
         val root = tmp.newFolder()
+        // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        vault.create("first".toCharArray(), fastKdf)
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         val data = Random(12).nextBytes(10_000)
         add(store, data, "a")
@@ -411,9 +646,9 @@ class VaultTest {
 
         VaultRekeyer(root, vault, scope)
         withTimeout(20_000) {
-            while (SealedFormat.versionOf(media) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(media) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
             // The pass that left nothing behind says so, and the files are not looked over again.
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(0L, media.length() % SealedFormat.MEDIA_QUANTUM)
         assertArrayEquals(data, store.openMedia(store.items.value.single().id).use { it.readAll() })
@@ -422,7 +657,7 @@ class VaultTest {
         assertTrue(vault.keys!!.retired.isEmpty())
         listOf("meta", "thumbs").flatMap { File(root, it).listFiles()?.toList().orEmpty() }.plus(File(root, "index.bin"))
             .filter { it.isFile }.forEach {
-                assertEquals(it.name, SealedFormat.VERSION, SealedFormat.versionOf(it))
+                assertEquals(it.name, SealedFormat.P256_VERSION, SealedFormat.versionOf(it))
                 assertEquals(it.name, 0L, it.length() % SealedFormat.SMALL_QUANTUM)
             }
     }
@@ -430,8 +665,11 @@ class VaultTest {
     @Test
     fun aFileOfTheOldFormatCutShortDoesNotKeepTheFormatPassFromBeingDone() = runBlocking {
         val root = tmp.newFolder()
+        // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        vault.create("first".toCharArray(), fastKdf)
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         add(store, Random(13).nextBytes(200_000), "a")
         add(store, Random(14).nextBytes(3_000), "b")
@@ -450,8 +688,8 @@ class VaultTest {
         withTimeout(20_000) {
             // The whole one is brought to the current format; the cut one cannot be, and does
             // not stand in the way of the marker that spares the scan from then on.
-            while (SealedFormat.versionOf(whole) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(whole) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(1.toByte(), SealedFormat.versionOf(cut))
         assertTrue(File(root, "media").listFiles()!!.none { it.name.endsWith(".rekey") })
@@ -460,8 +698,11 @@ class VaultTest {
     @Test
     fun aFileOfTheOldFormatCutWithinItsHeaderDoesNotKeepTheFormatPassFromBeingDone() = runBlocking {
         val root = tmp.newFolder()
+        // A vault of 0.7.x, whose P-256 files the format pass brings to the padded format.
+        val made = LegacyVaults.create(root, "first", json, fastKdf, biometric = true)
         val vault = VaultManager(root, json)
-        vault.create("first".toCharArray(), fastKdf)
+        // A fingerprint keeps the vault on its P-256 pair, which these files are sealed to.
+        assertTrue(vault.unlockWithBiometric(fingerprintCipher(vault, made)))
         val store = VaultStore(root, vault, json, scope)
         add(store, Random(15).nextBytes(3_000), "a")
         add(store, Random(16).nextBytes(3_000), "b")
@@ -480,8 +721,8 @@ class VaultTest {
         withTimeout(20_000) {
             // The whole one is brought to the current format; the cut one ends where it ends at
             // every unlock, and must not stand in the way of the marker either.
-            while (SealedFormat.versionOf(whole) != SealedFormat.VERSION) kotlinx.coroutines.delay(50)
-            while (!File(root, "format-${SealedFormat.VERSION}").exists()) kotlinx.coroutines.delay(50)
+            while (SealedFormat.versionOf(whole) != SealedFormat.P256_VERSION) kotlinx.coroutines.delay(50)
+            while (!File(root, "format-${SealedFormat.P256_VERSION}").exists()) kotlinx.coroutines.delay(50)
         }
         assertEquals(1.toByte(), SealedFormat.versionOf(cut))
     }

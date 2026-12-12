@@ -95,6 +95,10 @@ cookie handed over; the image was not asked for with images off, and was once th
 
 On 2026-11-26 the whole of `run.sh` passed in one run, the checks added since included.
 
+On 2026-12-12 it passed in one run on GeckoView 162.0.20261204170453, the first update of the
+engine. With its own preferences Gecko tried the same five hosts as 161 did, and with the app's it
+made no connection.
+
 ## What it would cost
 
 - **Size:** the debug APK, for arm64 alone, is about 105 MB; the app's release APK is about 5 MB.

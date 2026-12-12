@@ -35,7 +35,7 @@
     <string name="problem_settings_unreadable">No se pudo leer la configuración, que vuelve a empezar de cero. El archivo se conservó como %1$s</string>
     <string name="problem_backup_unreadable">Este archivo no es una copia de seguridad de BooruVault, o está incompleto o dañado</string>
     <string name="problem_backup_newer">Esta copia de seguridad se creó con una versión más reciente de la app. Actualiza la app y luego restáurala.</string>
-    <string name="problem_backup_key_changed">La contraseña se cambió mientras se creaba la copia de seguridad. Vuelve a crearla.</string>
+    <string name="problem_backup_key_changed">Las claves de la bóveda cambiaron mientras se creaba la copia de seguridad (por un cambio de contraseña o por la actualización de seguridad). Vuelve a crearla.</string>
     <string name="problem_unknown">Error: %1$s</string>
     <string name="rating_general">General</string>
     <string name="rating_sensitive">Sensible</string>
@@ -139,7 +139,7 @@
     <string name="settings_section_about">Acerca de</string>
     <string name="settings_language">Idioma</string>
     <string name="language_system">Idioma del teléfono</string>
-    <string name="settings_about_text">El contenido, los ajustes, las fuentes, las cookies y la cola de descargas se cifran en la bóveda con AES-256-GCM, con claves derivadas mediante ECDH P-256. La clave privada está protegida por Argon2id (64 MiB) y, si está activada, por una clave biométrica del Keystore. Las imágenes que exploras solo permanecen en la memoria.</string>
+    <string name="settings_about_text">El contenido, los ajustes, las fuentes, las cookies y la cola de descargas se cifran en la bóveda con AES-256-GCM, con claves acordadas mediante P-384 y ML-KEM-1024 a la vez. La clave privada está protegida por Argon2id (64 MiB) y, si está activada, por una clave biométrica del Keystore. Las imágenes que exploras solo permanecen en la memoria.</string>
     <string name="settings_page_content">Filtro de contenido</string>
     <string name="settings_page_browsing">Navegación y descargas</string>
     <string name="settings_browsing_summary">Cuadrícula %1$s · %2$d por página</string>
@@ -175,6 +175,28 @@
         <item quantity="one">%1$d de %2$d archivo. Bloquear lo pausa; el siguiente desbloqueo lo reanuda.</item>
         <item quantity="many">%1$d de %2$d archivos. Bloquear lo pausa; el siguiente desbloqueo lo reanuda.</item>
         <item quantity="other">%1$d de %2$d archivos. Bloquear lo pausa; el siguiente desbloqueo lo reanuda.</item>
+    </plurals>
+    <string name="upgrade_lock_hint">Introducir la contraseña completa una actualización de seguridad del cifrado de la bóveda.</string>
+    <string name="upgrade_password_title">Completa la actualización de seguridad</string>
+    <string name="upgrade_password_text">El cifrado de la bóveda se está sustituyendo: la curva que usaba, P-256, puede que ya no sea segura. Las nuevas claves deben bloquearse con tu contraseña, algo que una huella dactilar no puede hacer.</string>
+    <string name="upgrade_password_action">Actualizar</string>
+    <string name="upgrade_failed">No se pudo guardar la actualización. Se volverá a intentar la próxima vez que introduzcas la contraseña.</string>
+    <string name="upgrade_no_memory">No hay suficiente memoria libre para terminar la actualización ahora. Cierra otras aplicaciones e inténtalo de nuevo.</string>
+    <string name="upgrade_notice_title">Cifrado actualizado</string>
+    <string name="upgrade_notice_text">La bóveda ahora se cifra con P-384 y ML-KEM-1024 a la vez, en lugar de P-256, que puede que ya no sea seguro. Sus archivos se están resellando en segundo plano; Ajustes muestra cuánto falta.</string>
+    <string name="upgrade_notice_backups">Las copias de seguridad hechas antes de esta actualización aún usan el cifrado antiguo. Cuando termine el resellado, haz una copia nueva y elimina las antiguas.</string>
+    <string name="upgrade_notice_biometric">El desbloqueo biométrico se desactivó, ya que contenía la clave antigua.</string>
+    <string name="upgrade_title">Resellando la bóveda con su nuevo cifrado</string>
+    <string name="backup_upgrade_note">La bóveda aún se está resellando con su nuevo cifrado: una copia de seguridad hecha ahora conservaría el cifrado antiguo en los archivos que aún no estén listos.</string>
+    <plurals name="upgrade_deleted_text">
+        <item quantity="one">%d archivo dañado ya no se pudo leer y se eliminó junto con las claves antiguas.</item>
+        <item quantity="many">%d de archivos dañados ya no se pudieron leer y se eliminaron junto con las claves antiguas.</item>
+        <item quantity="other">%d archivos dañados ya no se pudieron leer y se eliminaron junto con las claves antiguas.</item>
+    </plurals>
+    <plurals name="rekey_held">
+        <item quantity="one">%d archivo no se pudo leer ni escribir; se volverá a intentar en el próximo desbloqueo.</item>
+        <item quantity="many">%d de archivos no se pudieron leer ni escribir; se volverá a intentar en el próximo desbloqueo.</item>
+        <item quantity="other">%d archivos no se pudieron leer ni escribir; se volverá a intentar en el próximo desbloqueo.</item>
     </plurals>
     <string name="password_current_wrong">La contraseña actual es incorrecta</string>
     <string name="delete_vault_title">¿Eliminar la bóveda?</string>

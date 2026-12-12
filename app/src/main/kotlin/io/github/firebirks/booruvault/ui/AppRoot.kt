@@ -1,6 +1,7 @@
 package io.github.firebirks.booruvault.ui
 
 import io.github.firebirks.booruvault.ui.common.ProvideLinkOpener
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.LocalContentColor
@@ -13,8 +14,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Warning
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +81,7 @@ import io.github.firebirks.booruvault.ui.downloads.DownloadsScreen
 import io.github.firebirks.booruvault.ui.settings.SettingsTab
 import io.github.firebirks.booruvault.ui.vault.RouteChoiceScreen
 import io.github.firebirks.booruvault.ui.vault.UnlockScreen
+import io.github.firebirks.booruvault.ui.vault.UpgradePasswordDialog
 import io.github.firebirks.booruvault.ui.vault.VaultTab
 import io.github.firebirks.booruvault.ui.vault.VaultViewModel
 import io.github.firebirks.booruvault.ui.vault.VaultViewer
@@ -124,6 +133,7 @@ fun AppRoot(container: AppContainer, requestedTab: MutableStateFlow<String?>) {
                 else -> {
                     ProvideLinkOpener { MainScaffold(requestedTab) }
                     if (offerBiometric) BiometricOffer(onDone = { offerBiometric = false })
+                    UpgradeDialogs()
                 }
             }
         }
@@ -144,6 +154,74 @@ private fun TabLabel(text: String) {
         style = style.copy(color = LocalContentColor.current),
         autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
     )
+}
+
+/**
+ * What the security update still has to say, one dialog at a time and in this order: the
+ * password it needs, what it did, and the files it had to give up.
+ */
+@Composable
+private fun UpgradeDialogs() {
+    val container = LocalContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vaultState by container.vault.state.collectAsStateWithLifecycle()
+    val needsUpgrade by container.vault.needsUpgrade.collectAsStateWithLifecycle()
+    val rekeyPending by container.vault.rekeyPending.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    // Asked again at the next unlock: a new unlocked state is a new question.
+    var dismissed by remember(vaultState) { mutableStateOf(false) }
+    val notice = settings.upgradeNotice
+    val deleted = settings.upgradeDeletedFiles
+    when {
+        needsUpgrade && !dismissed -> UpgradePasswordDialog(onDismiss = { dismissed = true })
+        needsUpgrade -> Unit
+        notice != null -> {
+            val activity = context.findActivity() as? FragmentActivity
+            val canTurnOn = notice.biometricWasOn && activity != null && BiometricKey.isAvailable(context)
+            val clear: () -> Unit = { scope.launch { container.settings.clearUpgradeNotice() } }
+            AlertDialog(
+                // The backup advice is said once: only a button closes this, not a tap outside or Back.
+                onDismissRequest = {},
+                properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                icon = { Icon(Icons.Outlined.Lock, null) },
+                title = { Text(stringResource(R.string.upgrade_notice_title)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.upgrade_notice_text))
+                        Text(stringResource(R.string.upgrade_notice_backups))
+                        if (notice.biometricWasOn) Text(stringResource(R.string.upgrade_notice_biometric))
+                    }
+                },
+                confirmButton = {
+                    if (canTurnOn) {
+                        TextButton(onClick = {
+                            clear()
+                            enrollBiometric(activity, container.vault, container.scope) { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        }) { Text(stringResource(R.string.action_turn_on)) }
+                    } else {
+                        TextButton(onClick = clear) { Text(stringResource(R.string.action_close)) }
+                    }
+                },
+                dismissButton = if (canTurnOn) {
+                    { TextButton(onClick = clear) { Text(stringResource(R.string.action_not_now)) } }
+                } else {
+                    null
+                },
+            )
+        }
+        deleted > 0 && !rekeyPending -> AlertDialog(
+            // Said once, so only the button closes this, not a tap outside or Back.
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            icon = { Icon(Icons.Outlined.Warning, null) },
+            title = { Text(stringResource(R.string.upgrade_notice_title)) },
+            text = { Text(pluralStringResource(R.plurals.upgrade_deleted_text, deleted, deleted)) },
+            confirmButton = {
+                TextButton(onClick = { scope.launch { container.settings.clearUpgradeDeletedFiles() } }) { Text(stringResource(R.string.action_close)) }
+            },
+        )
+    }
 }
 
 @Composable
