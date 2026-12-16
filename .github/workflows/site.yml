@@ -1,0 +1,70 @@
+# Puts the pages in site/ online between two releases, started by hand from main. GitHub Pages
+# replaces a site whole, so the F-Droid repository beside the pages is deployed again with them:
+# the very files the last release deployed, read back from the site and checked against their
+# signatures. No key is needed, and none is within this workflow's reach.
+#
+# Not while a release is under way: its F-Droid job shares the group below, and GitHub keeps a
+# single job waiting in a group, dropping the one that waited before.
+name: Site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Actions are pinned to the commit of the release named beside each: a tag can be moved to other
+# code, a commit cannot.
+jobs:
+  deploy:
+    # The github-pages environment's rules name main beside the v* tags; any other branch would
+    # only fail later, at the deployment.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    env:
+      REPOSITORY: https://firebirks.github.io/booruvault/fdroid/repo
+      # The SHA-256 of the repository's signing certificate, the one clients are given.
+      FINGERPRINT: 0DDEB006B5340592AAFC96349364A69DE0485FD1723572D7B3884414A510531A
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the F-Droid repository back from the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          python3 -I tools/live-fdroid-repo.py "$REPOSITORY" "$FINGERPRINT" "${tag#v}" repo
+      - name: Lay out the site
+        run: |
+          mkdir -p _site/fdroid
+          cp -r site/. _site/
+          mv repo _site/fdroid/repo
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Check what the site answers now
+        run: |
+          site=${REPOSITORY%/fdroid/repo}
+          for try in 1 2 3 4 5 6 7 8 9 10; do
+            wrong=
+            for file in index.html security.html faq.html style.css fdroid/repo/entry.jar fdroid/repo/index-v2.json fdroid/repo/index-v1.jar; do
+              curl -fsS --max-time 60 "$site/$file?run=$GITHUB_RUN_ID-$try" | cmp -s - "_site/$file" || wrong="$wrong $file"
+            done
+            [ -z "$wrong" ] && echo "the site answers with what was deployed" && exit 0
+            sleep 30
+          done
+          echo "the site does not answer with what was deployed:$wrong" >&2
+          exit 1
