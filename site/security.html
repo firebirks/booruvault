@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto" data-palette="blue">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security - BooruVault</title>
+<meta name="description" content="What BooruVault encrypts, how its keys fit together, what leaves the phone when Tor is on, and what none of it can protect you from.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body class="glow">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="index.html">
+    <span class="brand-mark"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span>
+    <span class="brand-name">BooruVault</span>
+  </a>
+  <nav class="nav desk-only" aria-label="Main">
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="security.html" aria-current="page">Security</a></li>
+      <li><a href="faq.html">FAQ</a></li>
+      <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+    </ul>
+  </nav>
+  <div class="top-actions">
+    <a class="btn btn-primary btn-sm" href="index.html#install">Get it</a>
+    <details class="menu">
+      <summary aria-label="Menu"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-width="2.2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav class="nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html">Home</a></li>
+          <li><a href="security.html" aria-current="page">Security</a></li>
+          <li><a href="faq.html">FAQ</a></li>
+          <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+        </ul>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<main id="main">
+<section class="wrap hero" aria-labelledby="sec-title" style="padding-bottom: clamp(40px, 6vw, 72px)">
+  <div class="hero-text">
+    <span class="pill"><b>Security</b>A technical explainer</span>
+    <h1 id="sec-title" class="display-sm"><span class="hl-1">How BooruVault keeps</span><span class="hl-2">your collection private.</span></h1>
+    <p class="lead" style="max-width: 38em">What the app encrypts, how its keys fit together, what leaves your phone when Tor is on, and what none of it can protect you from.</p>
+  </div>
+</section>
+
+<div class="wrap" style="display: flex; flex-direction: column; gap: clamp(48px, 7vw, 88px); padding-bottom: clamp(56px, 10vw, 128px)">
+
+<div class="summary">
+  <section class="card" aria-labelledby="short-title">
+    <h2 id="short-title" class="kicker">In short</h2>
+    <ul class="checks">
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Everything the app writes is sealed to the vault's public key. Only the vault header is stored in clear, and it holds no user data.</span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Your password goes through Argon2id to unlock the vault's private key. Forget it and the vault cannot be recovered.</span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sealing needs only the public key, so downloads can be saved while the vault is locked. Reading needs the private key.</span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>With Tor on, every connection goes through Orbot, the built-in browser's included: no direct fallback, no local DNS, and the Tor exit is checked.</span></li>
+      <li class="no"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span>It cannot protect a compromised phone, an unlocked screen, or accounts you are logged in to. <a href="#limits">See the limits</a>.</span></li>
+    </ul>
+  </section>
+  <nav class="toc" aria-labelledby="toc-title">
+    <h2 id="toc-title" class="kicker">On this page</h2>
+    <ol>
+      <li><a href="#keys">Key hierarchy</a></li>
+      <li><a href="#sealed">Sealed files</a></li>
+      <li><a href="#password">Changing the password</a></li>
+      <li><a href="#disk">What is on disk</a></li>
+      <li><a href="#memory">Memory</a></li>
+      <li><a href="#tor">Network and Tor</a></li>
+      <li><a href="#browser">Built-in browser and cookies</a></li>
+      <li><a href="#risky">Risky options</a></li>
+      <li><a href="#limits">What it does not protect against</a></li>
+    </ol>
+  </nav>
+</div>
+
+<div>
+<section id="keys" class="doc" aria-labelledby="keys-title">
+  <div class="doc-head">
+    <span class="kicker">01</span>
+    <h2 id="keys-title" class="h2-sm">Key hierarchy</h2>
+    <p class="sub">Your password never encrypts files directly. It unlocks a single key pair, and that key pair seals everything else.</p>
+  </div>
+  <figure class="figure">
+    <div class="flow">
+      <div class="box"><span class="kicker">Input</span><strong>Your password</strong></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">Key derivation</span><strong>Argon2id</strong><span class="note dots"><span>64 MiB</span><span>3 passes</span><span>1 lane</span></span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box box-key"><span class="kicker">Key</span><strong>Key-encryption key</strong><span class="note">Unwraps with AES-256-GCM</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box box-key"><span class="kicker">Key, P-256</span><strong>Vault private key</strong><span class="note">In memory only while the vault is unlocked</span></div>
+    </div>
+    <div class="flow">
+      <div class="box box-dash"><span class="kicker">Optional</span><strong>Strong biometric</strong></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box box-dash"><span class="kicker">Key, Android Keystore</span><strong>Keystore AES key</strong><span class="note">Unwraps the same private key. A new fingerprint invalidates it.</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">Vault header, vault.json</span><strong>Public key and Argon2 parameters</strong><span class="note">Checked against the private key on every unlock</span></div>
+    </div>
+    <figcaption><span class="mono">Fig. 1</span> Key hierarchy. Shaded boxes are keys; dashed boxes are the optional biometric path.</figcaption>
+  </figure>
+  <div class="facts">
+    <div class="fact"><strong>Argon2id</strong><p>64 MiB of memory, 3 passes, 1 lane. It turns your password into a key-encryption key. The parameters are stored with the vault, so they can be raised later.</p></div>
+    <div class="fact"><strong>AES-256-GCM</strong><p>The key-encryption key decrypts the vault's P-256 private key, which the header stores only in wrapped form.</p></div>
+    <div class="fact"><strong>Biometric unlock</strong><p>Optional. An Android Keystore key that needs strong biometrics for every use wraps the same private key. The password still works.</p></div>
+    <div class="fact"><strong>Checked on every unlock</strong><p>The header's public key must be the unwrapped private key's, and the Argon2 parameters must fall within sane bounds, so a modified header is refused, not trusted.</p></div>
+  </div>
+</section>
+
+<section id="sealed" class="doc" aria-labelledby="sealed-title">
+  <div class="doc-head">
+    <span class="kicker">02</span>
+    <h2 id="sealed-title" class="h2-sm">Sealed files</h2>
+    <p class="sub">Every file the app writes, media, thumbnails, metadata, the index, settings, cookies and the download queue, is sealed to the vault's <em>public</em> key with ECIES: a fresh ephemeral P-256 key, ECDH, and HKDF-SHA256 to derive the key for that file alone.</p>
+  </div>
+  <figure class="figure">
+    <span class="kicker">Sealing a file</span>
+    <div class="flow">
+      <div class="box box-key"><span class="kicker">Key</span><strong>Ephemeral P-256 key</strong><span class="note">New for every file</span></div>
+      <div class="box box-key"><span class="kicker">Key</span><strong>Vault public key</strong><span class="note">From the header</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">Agreement</span><strong>ECDH</strong></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">Key derivation</span><strong>HKDF-SHA256</strong><span class="note">Over a random salt, the header and both public keys</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box box-key"><span class="kicker">Key</span><strong>File key</strong><span class="note">AES-256</span></div>
+    </div>
+    <span class="kicker">The sealed file on disk</span>
+    <div class="flow">
+      <div class="box"><span class="kicker">Header</span><strong>Ephemeral public key</strong><span class="note">Authenticated with every chunk</span></div>
+      <div class="box box-cipher"><span class="kicker">Chunk 0</span><strong>64 KiB, AES-256-GCM</strong><span class="note mono">index 0, last 0</span></div>
+      <div class="box box-cipher"><span class="kicker">Chunk 1</span><strong>64 KiB, AES-256-GCM</strong><span class="note mono">index 1, last 0</span></div>
+      <div class="box box-cipher"><span class="kicker">Chunk n, last</span><strong>The rest and the padding</strong><span class="note mono">index n, last 1</span></div>
+    </div>
+    <figcaption><span class="mono">Fig. 2</span> A sealed file. Shaded boxes are keys; hatched boxes are ciphertext.</figcaption>
+  </figure>
+  <div class="facts">
+    <div class="fact"><strong>Reordering is detected</strong><p>Each chunk's index is part of its nonce. A chunk moved to another position fails authentication.</p></div>
+    <div class="fact"><strong>Truncation is detected</strong><p>Only the real last chunk carries the last-chunk flag. A file that ends early is caught.</p></div>
+    <div class="fact"><strong>Changes are detected</strong><p>The header is authenticated with every chunk. A changed byte in a chunk or in the header fails authentication.</p></div>
+    <div class="fact"><strong>Sizes say little</strong><p>Media files are padded, in their last chunk, so that their length on disk is a multiple of 64 KiB: it tells only which 64 KiB range a file falls in, not its exact size, which a site states for every post.</p></div>
+    <div class="fact"><strong>Random access</strong><p>Any offset can be decrypted on its own, so videos stream and thumbnails decode without decrypting the whole file.</p></div>
+    <div class="fact"><strong>Writable while locked</strong><p>Sealing needs only the public key, so downloads can be written into a locked vault. Reading anything back needs the private key.</p></div>
+  </div>
+</section>
+
+<section id="password" class="doc" aria-labelledby="password-title">
+  <div class="doc-head">
+    <span class="kicker">03</span>
+    <h2 id="password-title" class="h2-sm">Changing the password</h2>
+    <p class="sub">Changing your password doesn't just re-wrap the old key. It replaces the key pair.</p>
+  </div>
+  <ol class="steps">
+    <li><strong>New key pair</strong><p>A new P-256 key pair is created and wrapped with your new password.</p></li>
+    <li><strong>Old key kept, boxed</strong><p>The old private key is kept in the header, boxed to the new public key, so files not yet re-sealed stay readable.</p></li>
+    <li><strong>Re-sealed in the background</strong><p>Every file is re-sealed to the new public key in the background.</p></li>
+    <li><strong>Old key dropped</strong><p>Once every file is re-sealed, and no write that read the old key may still land, the old private key is dropped.</p></li>
+  </ol>
+  <p class="note-box"><strong>Afterwards</strong>, a copy of the old header opened with the old password reads nothing the app re-sealed. A file it could not re-seal, a damaged one for instance, stays sealed to the old pair.</p>
+</section>
+
+<section id="disk" class="doc" aria-labelledby="disk-title">
+  <div class="doc-head">
+    <span class="kicker">04</span>
+    <h2 id="disk-title" class="h2-sm">What is on disk</h2>
+    <p class="sub">Everything the vault keeps, and how each file is stored.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Path</th><th scope="col">Holds</th><th scope="col">Stored</th></tr></thead>
+      <tbody>
+        <tr><td>vault.json</td><td>Vault header: public key, wrapped private key, Argon2 parameters. No user data.</td><td><span class="clear">clear</span></td></tr>
+        <tr><td>meta/&lt;id&gt;</td><td>Metadata for one saved item</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>media/&lt;id&gt;</td><td>The saved image or video</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>thumbs/&lt;id&gt;</td><td>A thumbnail</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>index.bin</td><td>The vault index, rebuilt from the metadata if lost</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>config.bin</td><td>Settings, sources and their API keys</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>cookies.bin</td><td>Cookies kept from sites, one set for each route</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>downloads.bin</td><td>The download queue</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>previews/&lt;id&gt;</td><td>Previews in the list of downloads</td><td><span class="sealed">sealed</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul class="list">
+    <li><code>&lt;id&gt;</code> is a random UUID, so file names say nothing about what's inside. The number of files, and their padded sizes, remain visible.</li>
+    <li>Outside the vault, in clear: the network choice (Tor or direct, and Orbot's port), the app's language before Android 13, and the built-in browser's engine files, its configuration and a profile that keeps the route it was last set to and the languages pages were asked in, but nothing of a visit.</li>
+    <li>Android's own app backup is off. The app makes backups of its own: a ZIP of the sealed files and the header as they lie on storage, which the vault's password alone protects.</li>
+  </ul>
+</section>
+
+<section id="memory" class="doc" aria-labelledby="memory-title">
+  <div class="doc-head">
+    <span class="kicker">05</span>
+    <h2 id="memory-title" class="h2-sm">Memory</h2>
+    <p class="sub">Passwords, keys and the buffers the app owns are overwritten after use.</p>
+  </div>
+  <div class="caveat">
+    <span class="kicker">Honest caveat</span>
+    <p>On Android's runtime this is best effort. Strings are immutable, the garbage collector can leave copies behind, and bitmaps and video buffers belong to the platform. The app can't wipe memory it doesn't own.</p>
+  </div>
+</section>
+
+<section id="tor" class="doc" aria-labelledby="tor-title">
+  <div class="doc-head">
+    <span class="kicker">06</span>
+    <h2 id="tor-title" class="h2-sm">Network and Tor</h2>
+    <p class="sub">Tor is optional. When it's on, nothing leaves the app except through Orbot.</p>
+  </div>
+  <figure class="figure">
+    <div class="flow">
+      <div class="box"><span class="kicker">On your phone</span><strong>BooruVault</strong><span class="note">Host names sent unresolved</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">On your phone</span><strong>Orbot</strong><span class="note">SOCKS port, as set in Settings</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box box-key"><span class="kicker">Network</span><strong>Tor</strong><span class="note">Exit confirmed by check.torproject.org</span></div>
+      <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+      <div class="box"><span class="kicker">Destination</span><strong>The site you browse</strong><span class="note">Sees a Tor exit, not your address</span></div>
+    </div>
+    <div class="flow">
+      <div class="box box-dash"><strong>No direct route</strong><span class="note">There is no fallback. If Orbot isn't reachable, requests fail instead of going out directly.</span></div>
+      <div class="box"><strong>No local DNS</strong><span class="note">Host names go to Orbot unresolved, so the phone never looks them up itself.</span></div>
+    </div>
+    <figcaption><span class="mono">Fig. 3</span> The path of every request while Tor is on.</figcaption>
+  </figure>
+  <ul class="list">
+    <li>Every request of the app's own goes out through a client pointed only at Orbot's SOCKS port while Tor is on.</li>
+    <li>Connections opened before Tor was switched on are dropped.</li>
+    <li>A local listener is not trusted as Tor until check.torproject.org confirms the exit.</li>
+    <li>The port is a setting, 9050 by default. It is never taken from a broadcast, which any app could send.</li>
+    <li>The built-in browser's engine takes the same route through its own settings: every request to Orbot's port, the phone's own addresses included, no lookup of its own, no fallback. If it did not take them, it does not open.</li>
+    <li>What a site hands out along one route, cookies, anti-bot passes and TLS sessions, is never shown along the other.</li>
+    <li>External links open in Tor Browser.</li>
+  </ul>
+</section>
+
+<section id="browser" class="doc" aria-labelledby="browser-title">
+  <div class="doc-head">
+    <span class="kicker">07</span>
+    <h2 id="browser-title" class="h2-sm">Built-in browser and cookies</h2>
+    <p class="sub">Some sites need a real browser now and then, usually for a Cloudflare check. The built-in browser runs GeckoView, Firefox's engine, shipped inside the app and set up for that job alone, and the few cookies the app keeps are tightly scoped.</p>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <h3 class="h3">The browser</h3>
+      <ul class="checks">
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Private sessions: nothing of a visit outlives it</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>No WebRTC, in any frame</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Pages in isolated processes, with no network or files of their own</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Third-party cookies refused</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>No autofill, passkeys, speech, screen wake lock or DRM</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Through Tor, English and the UTC time zone, as Tor Browser tells everyone</span></li>
+        <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>No connection of its own: no telemetry, remote settings or Safe Browsing</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 class="h3">Cookies the app keeps</h3>
+      <ul class="kv">
+        <li><span>Lifetime</span><span>30 days at most</span></li>
+        <li><span>Cloudflare clearance</span><span>Scoped to the registrable domain</span></li>
+        <li><span>Every other cookie</span><span>Scoped to the single host it came from</span></li>
+        <li><span>Routes</span><span>One set for Tor, one for direct</span></li>
+        <li><span>Stored in</span><span><code>cookies.bin</code>, sealed</span></li>
+      </ul>
+      <p class="small">The engine does not update itself: a Firefox security release reaches the built-in browser with a release of the app.</p>
+    </div>
+  </div>
+</section>
+
+<section id="risky" class="doc" aria-labelledby="risky-title">
+  <div class="doc-head">
+    <span class="kicker">08</span>
+    <h2 id="risky-title" class="h2-sm">Risky options</h2>
+    <p class="sub">Riskier options live on a separate settings page. All of them are off by default, and each one is explained in full before it can be turned on.</p>
+  </div>
+  <div class="facts">
+    <div class="fact"><strong>Keep downloading while locked</strong><p>The queue goes on behind the lock screen, and the cookies it needs stay in memory meanwhile.</p></div>
+    <div class="fact"><strong>Read protected pages with a hidden browser</strong><p>For sites that keep asking for an anti-bot check: the app reads their pages in a browser on no screen, where the site's own scripts run.</p></div>
+    <div class="fact"><strong>Open links outside Tor when Tor Browser is missing</strong><p>With Tor on and no Tor Browser, a link can still open in a normal browser, after a warning.</p></div>
+  </div>
+</section>
+
+<section id="limits" class="doc" aria-labelledby="limits-title">
+  <div class="warn-card">
+    <span class="kicker">09</span>
+    <h2 id="limits-title" class="h2-sm">What it does not protect against</h2>
+    <p>Encryption and Tor narrow what can go wrong. They don't cover these:</p>
+    <ul>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>A compromised or rooted phone</strong><span>Software with that level of access can see what the app sees.</span></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>Someone who sees your screen while the vault is unlocked</strong></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>A forgotten password</strong><span>There is no recovery, by design. Biometric unlock is a convenience, not a backup.</span></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>Sites you are logged in to</strong><span>Tor hides where you connect from, not who you are.</span></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>Someone who can write to the app's files or your backups</strong><span>Sealing needs only the public key, which the header holds in clear: a file sealed to it by someone else cannot be told from one the app wrote.</span></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>A flaw of the browser's engine fixed after your version</strong><span>Firefox's fixes reach the built-in browser only with the app's next release. Keep the app up to date.</span></span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><strong>A malicious local proxy</strong><span>One that forwards to Tor while logging destinations passes the exit check: the check confirms Tor, not the honesty of what sits in between.</span></span></li>
+    </ul>
+  </div>
+</section>
+</div>
+
+</div>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-top">
+      <div class="foot-about">
+        <span class="brand"><span class="brand-mark"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span><span class="brand-name" style="font-size: 18px">BooruVault</span></span>
+        <p class="muted" style="font-size: 15px">Your collection, encrypted and private.</p>
+        <p class="muted" style="font-size: 14px">By firebirks. Free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a>.</p>
+      </div>
+      <div class="foot-cols">
+        <nav class="foot-nav" aria-labelledby="foot-project">
+          <h2 id="foot-project">Project</h2>
+          <ul>
+            <li><a href="security.html">Security</a></li>
+            <li><a href="faq.html">FAQ</a></li>
+            <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/issues">Report an issue</a></li>
+          </ul>
+        </nav>
+        <nav class="foot-nav desk-only" aria-labelledby="foot-install">
+          <h2 id="foot-install">Install</h2>
+          <ul>
+            <li><a href="index.html#install">Obtainium</a></li>
+            <li><a href="index.html#install">F-Droid repository</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/releases">GitHub Releases</a></li>
+          </ul>
+        </nav>
+      </div>
+    </div>
+    <p class="foot-note">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.9-7 9.5-4-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <strong>No tracking on this site either.</strong>
+      <span class="muted">No analytics, no cookies, no external fonts or scripts.</span>
+    </p>
+  </div>
+</footer>
+</body>
+</html>

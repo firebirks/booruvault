@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto" data-palette="blue">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ - BooruVault</title>
+<meta name="description" content="Short answers about installing BooruVault, its privacy and the sites it supports.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body class="glow">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="index.html">
+    <span class="brand-mark"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span>
+    <span class="brand-name">BooruVault</span>
+  </a>
+  <nav class="nav desk-only" aria-label="Main">
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="security.html">Security</a></li>
+      <li><a href="faq.html" aria-current="page">FAQ</a></li>
+      <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+    </ul>
+  </nav>
+  <div class="top-actions">
+    <a class="btn btn-primary btn-sm" href="index.html#install">Get it</a>
+    <details class="menu">
+      <summary aria-label="Menu"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-width="2.2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav class="nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html">Home</a></li>
+          <li><a href="security.html">Security</a></li>
+          <li><a href="faq.html" aria-current="page">FAQ</a></li>
+          <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+        </ul>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<main id="main" class="wrap" style="padding-top: clamp(32px, 5vw, 64px); padding-bottom: clamp(56px, 10vw, 128px)">
+<div class="faq">
+  <div class="faq-side">
+    <span class="pill" style="align-self: flex-start"><b>FAQ</b>Short answers</span>
+    <h1 class="display-sm"><span class="hl-1">Frequently asked</span><span class="hl-2">questions.</span></h1>
+    <p class="sub">Short answers about installing, privacy and supported sites. The full technical detail is on the <a href="security.html">Security page</a>.</p>
+    <nav aria-labelledby="topics-title">
+      <h2 id="topics-title" class="kicker">Topics</h2>
+      <a href="#app">The app</a>
+      <a href="#privacy">Privacy and security</a>
+      <a href="#sites">Sites and content</a>
+    </nav>
+  </div>
+
+  <div class="faq-main">
+    <section id="app" class="faq-group" aria-labelledby="app-title">
+      <h2 id="app-title" class="kicker">The app</h2>
+      <details class="qa" open>
+        <summary>Is it free?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>Yes. BooruVault is free software under the GPL-3.0, with no ads and no in-app purchases.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Why isn't it on Google Play?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>It's distributed through GitHub Releases, Obtainium and its own F-Droid repository. See <a href="index.html#install">all three ways to install</a>.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Do I need Google Play services?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>No. BooruVault runs without them.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Why is the APK so large?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>It carries its own browser engine, GeckoView, Firefox's, for the sites that ask for an anti-bot check: one the app can keep on Tor, with no WebRTC, whatever the phone's own browser does. That is about 95 MB, so there is one APK for each kind of processor: arm64-v8a for most phones, armeabi-v7a for older ones.</p></div>
+      </details>
+    </section>
+
+    <section id="privacy" class="faq-group" aria-labelledby="privacy-title">
+      <h2 id="privacy-title" class="kicker">Privacy and security</h2>
+      <details class="qa">
+        <summary>Does the app collect any data?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>No. There is no telemetry. The app talks only to the sites you browse, and to check.torproject.org when Tor is on. Its browser engine makes no connection of its own.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Do I need Tor?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>No, it's optional. When it's on, nothing leaves the app except through Orbot. <a href="security.html#tor">How Tor routing works</a>.</p></div>
+      </details>
+      <details class="qa">
+        <summary>What if I forget my password?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>The vault cannot be recovered. There is no reset, by design. Biometric unlock is a convenience, not a backup: enrolling a new fingerprint invalidates it.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Can I back up my vault?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div>
+          <p>Yes. A backup is a ZIP of the vault's own sealed files, made without decrypting anything, and it opens with the vault's password, so give the vault a strong one. It is restored on the first screen, where there is no vault yet.</p>
+          <p>You can also export decrypted copies of your files to a folder. Those are not encrypted, so keep them somewhere you trust. Android's own app backup is off on purpose.</p>
+        </div>
+      </details>
+      <details class="qa">
+        <summary>What can someone with my unlocked phone's storage see?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>How many files the vault holds and their rough sizes, never their contents or names; whether you use Tor, and Orbot's port; and the browser engine's settings and the languages it last asked pages in, but nothing of a visit. <a href="security.html#disk">What is on disk</a>.</p></div>
+      </details>
+    </section>
+
+    <section id="sites" class="faq-group" aria-labelledby="sites-title">
+      <h2 id="sites-title" class="kicker">Sites and content</h2>
+      <details class="qa">
+        <summary>Which sites does it support?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div>
+          <p>Sites built on the Danbooru, Moebooru, Gelbooru and e926 APIs, for example Safebooru, Danbooru, e926, Konachan.net and Gelbooru, plus sites the app reads from their web pages.</p>
+          <p>Any other site can be added by its URL.</p>
+        </div>
+      </details>
+      <details class="qa">
+        <summary>Is explicit content shown?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>Not by default. Only posts rated <em>general</em> are shown until you change the rating filter.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Why do some sites keep asking for anti-bot checks?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>That's Cloudflare, and through Tor it asks more often. Open the site once in the built-in browser and pass the check; the clearance is kept in the vault, sealed, for up to 30 days, for the route you passed it on.</p></div>
+      </details>
+      <details class="qa">
+        <summary>How do I report a bug or a broken site?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>Open an issue on <a href="https://github.com/firebirks/booruvault/issues">GitHub Issues</a>.</p></div>
+      </details>
+    </section>
+  </div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-top">
+      <div class="foot-about">
+        <span class="brand"><span class="brand-mark"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span><span class="brand-name" style="font-size: 18px">BooruVault</span></span>
+        <p class="muted" style="font-size: 15px">Your collection, encrypted and private.</p>
+        <p class="muted" style="font-size: 14px">By firebirks. Free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a>.</p>
+      </div>
+      <div class="foot-cols">
+        <nav class="foot-nav" aria-labelledby="foot-project">
+          <h2 id="foot-project">Project</h2>
+          <ul>
+            <li><a href="security.html">Security</a></li>
+            <li><a href="faq.html">FAQ</a></li>
+            <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/issues">Report an issue</a></li>
+          </ul>
+        </nav>
+        <nav class="foot-nav desk-only" aria-labelledby="foot-install">
+          <h2 id="foot-install">Install</h2>
+          <ul>
+            <li><a href="index.html#install">Obtainium</a></li>
+            <li><a href="index.html#install">F-Droid repository</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/releases">GitHub Releases</a></li>
+          </ul>
+        </nav>
+      </div>
+    </div>
+    <p class="foot-note">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.9-7 9.5-4-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <strong>No tracking on this site either.</strong>
+      <span class="muted">No analytics, no cookies, no external fonts or scripts.</span>
+    </p>
+  </div>
+</footer>
+</body>
+</html>

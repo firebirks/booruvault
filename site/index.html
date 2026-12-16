@@ -1,17 +1,274 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="auto" data-palette="blue">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BooruVault</title>
-<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.5}code{word-break:break-all}</style>
+<title>BooruVault - Your collection, encrypted and private</title>
+<meta name="description" content="A booru image browser for Android that seals everything it stores in an encrypted vault, and can route all of its traffic through Tor. Free software under the GPL-3.0.">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 </head>
-<body>
-<h1>BooruVault</h1>
-<p>Your collection, encrypted and reached through Tor. An Android app for booru image boards.</p>
-<ul>
-<li><a href="https://github.com/firebirks/booruvault">Source code and releases</a></li>
-<li>F-Droid repository: <code>https://firebirks.github.io/booruvault/fdroid/repo?fingerprint=0DDEB006B5340592AAFC96349364A69DE0485FD1723572D7B3884414A510531A</code></li>
-</ul>
+<body class="glow">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="index.html">
+    <span class="brand-mark"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span>
+    <span class="brand-name">BooruVault</span>
+  </a>
+  <nav class="nav desk-only" aria-label="Main">
+    <ul>
+      <li><a href="index.html" aria-current="page">Home</a></li>
+      <li><a href="security.html">Security</a></li>
+      <li><a href="faq.html">FAQ</a></li>
+      <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+    </ul>
+  </nav>
+  <div class="top-actions">
+    <a class="btn btn-primary btn-sm" href="#install">Get it</a>
+    <details class="menu">
+      <summary aria-label="Menu"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-width="2.2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+      <nav class="nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html" aria-current="page">Home</a></li>
+          <li><a href="security.html">Security</a></li>
+          <li><a href="faq.html">FAQ</a></li>
+          <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+        </ul>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<main id="main">
+<section class="wrap hero" aria-labelledby="hero-title">
+  <div class="hero-text">
+    <span class="pill desk-only"><b>GPL-3.0</b>Free and open source, for Android</span>
+    <h1 id="hero-title" class="display"><span class="hl-1">Your collection,</span><span class="hl-2">encrypted and private.</span></h1>
+    <p class="lead">BooruVault is a booru image browser that seals everything it stores in an encrypted vault, and can route all of its traffic through Tor.</p>
+    <div class="row">
+      <a class="btn btn-primary btn-lg" href="#install">Get it<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></a>
+      <a class="btn btn-ghost btn-lg" href="security.html">How it's secured</a>
+    </div>
+    <p class="small dots"><span>Android 8.0 or later</span><span>No Google Play services needed</span></p>
+  </div>
+  <div class="hero-art desk-only">
+    <div class="phone">
+      <!-- A screenshot goes here: <img src="screenshots/vault.png" alt="..."> inside the .shot box. -->
+      <div class="shot"><span>Screenshot</span><span>Vault</span></div>
+    </div>
+    <div class="float float-a">
+      <span class="icon icon-solid"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+      <span><strong>Sealed as it downloads</strong><span class="mono">AES-256-GCM</span></span>
+    </div>
+    <div class="float float-b">
+      <span class="icon"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke-width="2.2"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      <span><strong>Exits through Tor</strong><span class="mono">verified, not assumed</span></span>
+    </div>
+  </div>
+</section>
+
+<div class="strip desk-only">
+  <ul aria-label="At a glance">
+    <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free software, GPL-3.0</li>
+    <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>No ads, no in-app purchases</li>
+    <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>No telemetry</li>
+    <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>No Google Play services</li>
+    <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Optional Tor via Orbot</li>
+  </ul>
+</div>
+
+<section class="section" aria-labelledby="features-title">
+  <div class="wrap stack">
+    <div class="center-head">
+      <h2 id="features-title" class="h2">Everything it stores is encrypted.</h2>
+      <p class="sub">Images and videos, thumbnails, metadata, settings, cookies and the download queue: every file is sealed in the vault.</p>
+    </div>
+
+    <article class="feature">
+      <div class="feature-text">
+        <span class="tag"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Encrypted vault</span>
+        <h3 class="h3-lg">Sealed the moment it downloads.</h3>
+        <p class="body-lg">Files are sealed as they download, so plaintext never touches storage. Sealing needs only the vault's public key, which is why downloads can land in the vault even while it's locked.</p>
+        <a class="more" href="security.html#sealed">How sealing works<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <div class="feature-art desk-only" aria-hidden="true">
+        <div class="chip"><span class="icon"><svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2.2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>Incoming download</div>
+        <svg class="down" width="12" height="26" viewBox="0 0 12 26"><path d="M6 1v22M2 19l4 4 4-4"/></svg>
+        <div class="chunks">
+          <span><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+          <span><svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span>
+        </div>
+        <span class="mono small dots"><span>64 KiB chunks</span><span>AES-256-GCM each</span></span>
+        <svg class="down" width="12" height="26" viewBox="0 0 12 26"><path d="M6 1v22M2 19l4 4 4-4"/></svg>
+        <div class="file-row"><span><span class="muted">media/</span>9c41e07a-...-5d2f</span><span class="sealed"><svg width="12" height="12" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>sealed</span></div>
+        <p class="small">Stored under a random name.</p>
+      </div>
+    </article>
+
+    <article class="feature">
+      <div class="feature-art desk-only" aria-hidden="true">
+        <div class="hop"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></span><span><strong>BooruVault</strong><span class="note">One HTTP client, no local DNS</span></span></div>
+        <svg class="down" width="12" height="22" viewBox="0 0 12 22"><path d="M6 1v18M2 15l4 4 4-4"/></svg>
+        <div class="hop"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></svg></span><span><strong>Orbot</strong><span class="note">Local SOCKS port, set by you</span></span></div>
+        <svg class="down" width="12" height="22" viewBox="0 0 12 22"><path d="M6 1v18M2 15l4 4 4-4"/></svg>
+        <div class="hop hop-tor"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg></span><span><strong>Tor</strong><span class="note">Exit confirmed by check.torproject.org</span></span></div>
+        <svg class="down" width="12" height="22" viewBox="0 0 12 22"><path d="M6 1v18M2 15l4 4 4-4"/></svg>
+        <div class="hop"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.5 5.4 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.4-3.5-8.5s1.1-5.9 3.5-8.5z"/></svg></span><span><strong>The site you browse</strong><span class="note">Sees a Tor exit, not your address</span></span></div>
+        <div class="hop hop-no"><span class="icon"><svg width="20" height="20" viewBox="0 0 24 24" stroke-width="2.2"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span><span><strong>Direct connection</strong><span class="note">No fallback while Tor is on</span></span></div>
+      </div>
+      <div class="feature-text">
+        <span class="tag"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>Tor via Orbot</span>
+        <h3 class="h3-lg">Tor on means Tor only.</h3>
+        <p class="body-lg">With Tor switched on, every connection goes through Orbot, with no direct fallback and no local DNS, the built-in browser's included. Before trusting the connection, the app checks that it really exits through Tor.</p>
+        <a class="more" href="security.html#tor">How Tor routing works<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+    </article>
+
+    <div class="grid-4">
+      <article class="mini">
+        <span class="icon"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
+        <div class="stack-14"><h3 class="h3">Many sites</h3><p>Danbooru, Moebooru, Gelbooru and e926 APIs, plus sites it reads from their web pages.</p></div>
+      </article>
+      <article class="mini">
+        <span class="icon"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M3.5 12.2V5A1.5 1.5 0 0 1 5 3.5h7.2l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.5"/></svg></span>
+        <div class="stack-14"><h3 class="h3">Collections and tag search</h3><p>Search sites by tag, and group what you keep into collections.</p></div>
+      </article>
+      <article class="mini">
+        <span class="icon"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.9-7 9.5-4-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <div class="stack-14"><h3 class="h3">Safe by default</h3><p>Only posts rated <em>general</em> are shown until you change the filter.</p></div>
+      </article>
+      <article class="mini">
+        <span class="icon"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg></span>
+        <div class="stack-14"><h3 class="h3">No Play services, no telemetry</h3><p>Runs without Google Play services. The app talks only to the sites you browse, and with Tor on to the Tor Project's exit check.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section-tint" aria-labelledby="shots-title">
+  <div class="wrap stack-48">
+    <div class="center-head">
+      <h2 id="shots-title" class="h2">Inside the app</h2>
+      <p class="sub">From creating the vault to routing through Tor.</p>
+    </div>
+    <!-- Screenshots go in screenshots/, one <img> inside each .shot box. Take them with screen
+         protection off and on safe-for-work posts only. -->
+    <ul class="shots" aria-label="Screenshots" tabindex="0">
+      <li><figure><div class="frame"><div class="shot"><span>Screenshot</span><span>Vault setup</span></div></div>
+        <figcaption><strong>Vault setup</strong><span>First launch: set a password and create the vault.</span></figcaption></figure></li>
+      <li><figure><div class="frame"><div class="shot"><span>Screenshot</span><span>Browse grid</span></div></div>
+        <figcaption><strong>Browse grid</strong><span>Search results, rated general only by default.</span></figcaption></figure></li>
+      <li><figure><div class="frame"><div class="shot"><span>Screenshot</span><span>Vault</span></div></div>
+        <figcaption><strong>Vault</strong><span>What you keep, grouped into collections.</span></figcaption></figure></li>
+      <li><figure><div class="frame"><div class="shot"><span>Screenshot</span><span>Viewer</span></div></div>
+        <figcaption><strong>Viewer</strong><span>Images and videos, decrypted as they stream.</span></figcaption></figure></li>
+      <li><figure><div class="frame"><div class="shot"><span>Screenshot</span><span>Tor settings</span></div></div>
+        <figcaption><strong>Tor settings</strong><span>The Tor switch, Orbot's port and the exit check.</span></figcaption></figure></li>
+    </ul>
+  </div>
+</section>
+
+<section id="install" class="section" aria-labelledby="install-title">
+  <div class="wrap stack-48">
+    <div class="center-head">
+      <h2 id="install-title" class="h2">Get BooruVault</h2>
+      <p class="sub">Three ways to install, depending on how you like to get updates. Requires Android 8.0 or later. There is one APK for each kind of processor, of about 95 MB: arm64-v8a for most phones, armeabi-v7a for older ones.</p>
+    </div>
+    <div class="grid-3">
+      <article class="card">
+        <div class="card-head"><span class="num">1</span><h3 class="h3-card">Obtainium</h3></div>
+        <p class="muted">Installs and updates straight from GitHub Releases.</p>
+        <ol>
+          <li>Install Obtainium on your phone.</li>
+          <li>Tap the button below, or open Obtainium, choose <strong>Add App</strong> and paste the repository URL:</li>
+          <li style="list-style: none; margin-left: -20px"><code class="code-box">https://github.com/firebirks/booruvault</code></li>
+          <li>Obtainium installs BooruVault and watches for new releases. If it asks which APK to take, take arm64-v8a, unless your phone is 32-bit.</li>
+        </ol>
+        <a class="btn btn-ghost btn-md push" href="obtainium://add/https://github.com/firebirks/booruvault">Add to Obtainium</a>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><span class="num">2</span><h3 class="h3-card">F-Droid repository</h3></div>
+        <p class="muted">Add the repository once; updates arrive with your other F-Droid apps.</p>
+        <div class="qr-row">
+          <div class="qr desk-only"><img src="fdroid-qr.svg" alt="QR code of the repository address, with its fingerprint" width="116" height="116"></div>
+          <div class="field">
+            <span class="field-label">Repository URL</span>
+            <code class="code-box">https://firebirks.github.io/booruvault/fdroid/repo</code>
+          </div>
+        </div>
+        <p>Add this repo in your F-Droid client, or tap the button.<span class="desk-only"> On a computer? Scan the code with your phone.</span></p>
+        <a class="btn btn-ghost btn-md" href="fdroidrepos://firebirks.github.io/booruvault/fdroid/repo?fingerprint=0DDEB006B5340592AAFC96349364A69DE0485FD1723572D7B3884414A510531A">Add to F-Droid</a>
+        <div class="print">
+          <span class="field-label dots"><span>Repo signing key</span><span>SHA-256</span></span>
+          <code>0DDEB006B5340592AAFC96349364A69DE0485FD1723572D7B3884414A510531A</code>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><span class="num">3</span><h3 class="h3-card">APK from GitHub</h3></div>
+        <p class="muted">Download the APK from GitHub Releases and install it yourself. Each one comes with its SHA-256. You'll need to check for updates on your own.</p>
+        <a class="btn btn-ghost btn-md" href="https://github.com/firebirks/booruvault/releases">Open GitHub Releases</a>
+        <div class="print">
+          <span class="field-label dots"><span>APK signing certificate</span><span>SHA-256</span></span>
+          <code>5B0565669C39075B8D0A13C6D1C956FDB32AA525CAAC0E65499B24F5A9FCFEFB</code>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="verify-title" style="padding-bottom: clamp(56px, 10vw, 128px)">
+  <div class="band">
+    <h2 id="verify-title">Don't take it on trust. Check it.</h2>
+    <p>The source is on GitHub under the GPL-3.0, and the Security page explains every layer, including what BooruVault does not protect against.</p>
+    <div class="row" style="justify-content: center; margin-top: 6px">
+      <a class="btn btn-band btn-lg" href="security.html">How it's secured</a>
+      <a class="btn btn-band-ghost btn-lg" href="https://github.com/firebirks/booruvault">View the source</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-top">
+      <div class="foot-about">
+        <span class="brand"><span class="brand-mark"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 28 28"><circle cx="14" cy="14" r="6"/><path d="M14 8V5M14 23v-3M8 14H5M23 14h-3"/></svg></span><span class="brand-name" style="font-size: 18px">BooruVault</span></span>
+        <p class="muted" style="font-size: 15px">Your collection, encrypted and private.</p>
+        <p class="muted" style="font-size: 14px">By firebirks. Free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a>.</p>
+      </div>
+      <div class="foot-cols">
+        <nav class="foot-nav" aria-labelledby="foot-project">
+          <h2 id="foot-project">Project</h2>
+          <ul>
+            <li><a href="security.html">Security</a></li>
+            <li><a href="faq.html">FAQ</a></li>
+            <li><a href="https://github.com/firebirks/booruvault">GitHub</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/issues">Report an issue</a></li>
+          </ul>
+        </nav>
+        <nav class="foot-nav desk-only" aria-labelledby="foot-install">
+          <h2 id="foot-install">Install</h2>
+          <ul>
+            <li><a href="#install">Obtainium</a></li>
+            <li><a href="#install">F-Droid repository</a></li>
+            <li><a href="https://github.com/firebirks/booruvault/releases">GitHub Releases</a></li>
+          </ul>
+        </nav>
+      </div>
+    </div>
+    <p class="foot-note">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.3-3 7.9-7 9.5-4-1.6-7-5.2-7-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <strong>No tracking on this site either.</strong>
+      <span class="muted">No analytics, no cookies, no external fonts or scripts.</span>
+    </p>
+  </div>
+</footer>
 </body>
 </html>
