@@ -87,6 +87,14 @@
         <div><p>No, it's optional. When it's on, nothing leaves the app except through Orbot. <a href="security.html#tor">How Tor routing works</a>.</p></div>
       </details>
       <details class="qa">
+        <summary>Why did my downloads stop when I turned Tor on or off?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>On purpose: a queue that carried on by itself would show both routes the same run of posts, and a site could tie the two together. The downloads stay in the list, and the retry button starts them again.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Is the vault safe against quantum computers?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
+        <div><p>It is built to be. Since version 0.8.0 every file is sealed with two algorithms together, <span class="nb">P-384</span> and <span class="nb">ML-KEM-1024</span>, the second designed to resist a quantum computer. A vault from an earlier version is upgraded the first time you enter its password. This is about what is stored on your phone, not about the connections to the sites. <a href="security.html#sealed">How sealing works</a>.</p></div>
+      </details>
+      <details class="qa">
         <summary>What if I forget my password?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
         <div><p>The vault cannot be recovered. There is no reset, by design. Biometric unlock is a convenience, not a backup: enrolling a new fingerprint invalidates it.</p></div>
       </details>
@@ -94,6 +102,7 @@
         <summary>Can I back up my vault?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
         <div>
           <p>Yes. A backup is a ZIP of the vault's own sealed files, made without decrypting anything, and it opens with the vault's password, so give the vault a strong one. It is restored on the first screen, where there is no vault yet.</p>
+          <p>A backup made before version 0.8.0 still restores, but keeps the older encryption: make a new one and delete the old. <a href="security.html#older-vaults">What changed</a>.</p>
           <p>You can also export decrypted copies of your files to a folder. Those are not encrypted, so keep them somewhere you trust. Android's own app backup is off on purpose.</p>
         </div>
       </details>

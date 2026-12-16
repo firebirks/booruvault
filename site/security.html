@@ -56,7 +56,7 @@
   <section class="card" aria-labelledby="short-title">
     <h2 id="short-title" class="kicker">In short</h2>
     <ul class="checks">
-      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Everything the app writes is sealed to the vault's public key. Only the vault header is stored in clear, and it holds no user data.</span></li>
+      <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Everything the vault keeps is sealed to its public key, with a classical and a post-quantum algorithm together. The vault's header is in clear, and it holds no user data.</span></li>
       <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Your password goes through Argon2id to unlock the vault's private key. Forget it and the vault cannot be recovered.</span></li>
       <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Sealing needs only the public key, so downloads can be saved while the vault is locked. Reading needs the private key.</span></li>
       <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>With Tor on, every connection goes through Orbot, the built-in browser's included: no direct fallback, no local DNS, and the Tor exit is checked.</span></li>
@@ -94,7 +94,7 @@
       <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <div class="box box-key"><span class="kicker">Key</span><strong>Key-encryption key</strong><span class="note">Unwraps with AES-256-GCM</span></div>
       <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <div class="box box-key"><span class="kicker">Key, P-256</span><strong>Vault private key</strong><span class="note">In memory only while the vault is unlocked</span></div>
+      <div class="box box-key"><span class="kicker">Key, <span class="nb">P-384</span> + <span class="nb">ML-KEM-1024</span></span><strong>Vault private key</strong><span class="note">In memory only while the vault is unlocked</span></div>
     </div>
     <div class="flow">
       <div class="box box-dash"><span class="kicker">Optional</span><strong>Strong biometric</strong></div>
@@ -107,7 +107,7 @@
   </figure>
   <div class="facts">
     <div class="fact"><strong>Argon2id</strong><p>64 MiB of memory, 3 passes, 1 lane. It turns your password into a key-encryption key. The parameters are stored with the vault, so they can be raised later.</p></div>
-    <div class="fact"><strong>AES-256-GCM</strong><p>The key-encryption key decrypts the vault's P-256 private key, which the header stores only in wrapped form.</p></div>
+    <div class="fact"><strong>AES-256-GCM</strong><p>The key-encryption key decrypts the vault's private key, a <span class="nb">P-384</span> key and an <span class="nb">ML-KEM-1024</span> seed wrapped together. The header stores it only in wrapped form.</p></div>
     <div class="fact"><strong>Biometric unlock</strong><p>Optional. An Android Keystore key that needs strong biometrics for every use wraps the same private key. The password still works.</p></div>
     <div class="fact"><strong>Checked on every unlock</strong><p>The header's public key must be the unwrapped private key's, and the Argon2 parameters must fall within sane bounds, so a modified header is refused, not trusted.</p></div>
   </div>
@@ -117,29 +117,30 @@
   <div class="doc-head">
     <span class="kicker">02</span>
     <h2 id="sealed-title" class="h2-sm">Sealed files</h2>
-    <p class="sub">Every file the app writes, media, thumbnails, metadata, the index, settings, cookies and the download queue, is sealed to the vault's <em>public</em> key with ECIES: a fresh ephemeral P-256 key, ECDH, and HKDF-SHA256 to derive the key for that file alone.</p>
+    <p class="sub">Every file the app writes, media, thumbnails, metadata, the index, settings, cookies and the download queue, is sealed to the vault's <em>public</em> key with two algorithms together, <span class="nb">P-384</span> and <span class="nb">ML-KEM-1024</span>. HKDF-SHA256 derives from both the key for that file alone.</p>
   </div>
   <figure class="figure">
     <span class="kicker">Sealing a file</span>
     <div class="flow">
-      <div class="box box-key"><span class="kicker">Key</span><strong>Ephemeral P-256 key</strong><span class="note">New for every file</span></div>
-      <div class="box box-key"><span class="kicker">Key</span><strong>Vault public key</strong><span class="note">From the header</span></div>
+      <div class="box box-key"><span class="kicker">Key</span><strong>Ephemeral <span class="nb">P-384</span> key</strong><span class="note">New for every file</span></div>
+      <div class="box box-key"><span class="kicker">Key</span><strong>Vault public key</strong><span class="note"><span class="nb">P-384</span> and <span class="nb">ML-KEM-1024</span>, from the header</span></div>
       <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <div class="box"><span class="kicker">Agreement</span><strong>ECDH</strong></div>
+      <div class="box"><span class="kicker">Two secrets</span><strong>ECDH and <span class="nb">ML-KEM</span></strong><span class="note">One from each algorithm</span></div>
       <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
-      <div class="box"><span class="kicker">Key derivation</span><strong>HKDF-SHA256</strong><span class="note">Over a random salt, the header and both public keys</span></div>
+      <div class="box"><span class="kicker">Key derivation</span><strong>HKDF-SHA256</strong><span class="note">Over both secrets, a random salt, the file's header and the vault's public key</span></div>
       <span class="arrow" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
       <div class="box box-key"><span class="kicker">Key</span><strong>File key</strong><span class="note">AES-256</span></div>
     </div>
     <span class="kicker">The sealed file on disk</span>
     <div class="flow">
-      <div class="box"><span class="kicker">Header</span><strong>Ephemeral public key</strong><span class="note">Authenticated with every chunk</span></div>
+      <div class="box"><span class="kicker">Header</span><strong>Ephemeral public key and <span class="nb">ML-KEM</span> ciphertext</strong><span class="note">Authenticated with every chunk</span></div>
       <div class="box box-cipher"><span class="kicker">Chunk 0</span><strong>64 KiB, AES-256-GCM</strong><span class="note mono">index 0, last 0</span></div>
       <div class="box box-cipher"><span class="kicker">Chunk 1</span><strong>64 KiB, AES-256-GCM</strong><span class="note mono">index 1, last 0</span></div>
       <div class="box box-cipher"><span class="kicker">Chunk n, last</span><strong>The rest and the padding</strong><span class="note mono">index n, last 1</span></div>
     </div>
     <figcaption><span class="mono">Fig. 2</span> A sealed file. Shaded boxes are keys; hatched boxes are ciphertext.</figcaption>
   </figure>
+  <p class="note-box"><strong>Why two algorithms.</strong> A large enough quantum computer would break elliptic curves such as <span class="nb">P-384</span>. <span class="nb">ML-KEM-1024</span>, standardized by NIST as <a href="https://csrc.nist.gov/pubs/fips/203/final">FIPS 203</a>, is designed to resist one, but it is much younger. Used together, a file stays secret unless <em>both</em> are broken.</p>
   <div class="facts">
     <div class="fact"><strong>Reordering is detected</strong><p>Each chunk's index is part of its nonce. A chunk moved to another position fails authentication.</p></div>
     <div class="fact"><strong>Truncation is detected</strong><p>Only the real last chunk carries the last-chunk flag. A file that ends early is caught.</p></div>
@@ -157,12 +158,17 @@
     <p class="sub">Changing your password doesn't just re-wrap the old key. It replaces the key pair.</p>
   </div>
   <ol class="steps">
-    <li><strong>New key pair</strong><p>A new P-256 key pair is created and wrapped with your new password.</p></li>
+    <li><strong>New key pair</strong><p>A new key pair, <span class="nb">P-384</span> and <span class="nb">ML-KEM-1024</span>, is created and its private half wrapped with your new password.</p></li>
     <li><strong>Old key kept, boxed</strong><p>The old private key is kept in the header, boxed to the new public key, so files not yet re-sealed stay readable.</p></li>
     <li><strong>Re-sealed in the background</strong><p>Every file is re-sealed to the new public key in the background.</p></li>
     <li><strong>Old key dropped</strong><p>Once every file is re-sealed, and no write that read the old key may still land, the old private key is dropped.</p></li>
   </ol>
-  <p class="note-box"><strong>Afterwards</strong>, a copy of the old header opened with the old password reads nothing the app re-sealed. A file it could not re-seal, a damaged one for instance, stays sealed to the old pair.</p>
+  <p class="note-box"><strong>Afterwards</strong>, a copy of the old header opened with the old password reads nothing the app re-sealed. A file it could not re-seal, for a storage error for instance, stays sealed to the old pair, which is then kept until the app can. One proven damaged stays as it is, and does not hold the old pair back.</p>
+  <div class="caveat" id="older-vaults">
+    <span class="kicker">Vaults from before 0.8.0</span>
+    <p>Earlier versions sealed files to <span class="nb">P-256</span>. Such a vault is upgraded the first time its password is entered, and its files are re-sealed in the background in the same way. The upgrade turns biometric unlock off, to be turned on again after. A vault opened by fingerprint alone stays on the old keys.</p>
+    <p>Backups made before the upgrade keep the old encryption: once the re-sealing has finished, make a new one and delete the old ones. Flash storage may hold on to replaced files until it reuses their blocks, which the app cannot prevent.</p>
+  </div>
 </section>
 
 <section id="disk" class="doc" aria-labelledby="disk-title">
@@ -175,7 +181,7 @@
     <table class="table">
       <thead><tr><th scope="col">Path</th><th scope="col">Holds</th><th scope="col">Stored</th></tr></thead>
       <tbody>
-        <tr><td>vault.json</td><td>Vault header: public key, wrapped private key, Argon2 parameters. No user data.</td><td><span class="clear">clear</span></td></tr>
+        <tr><td>vault.json</td><td>Vault header: public key, wrapped private key, Argon2 parameters, and while files are being re-sealed the old keys, boxed to the new one. No user data.</td><td><span class="clear">clear</span></td></tr>
         <tr><td>meta/&lt;id&gt;</td><td>Metadata for one saved item</td><td><span class="sealed">sealed</span></td></tr>
         <tr><td>media/&lt;id&gt;</td><td>The saved image or video</td><td><span class="sealed">sealed</span></td></tr>
         <tr><td>thumbs/&lt;id&gt;</td><td>A thumbnail</td><td><span class="sealed">sealed</span></td></tr>
@@ -184,11 +190,13 @@
         <tr><td>cookies.bin</td><td>Cookies kept from sites, one set for each route</td><td><span class="sealed">sealed</span></td></tr>
         <tr><td>downloads.bin</td><td>The download queue</td><td><span class="sealed">sealed</span></td></tr>
         <tr><td>previews/&lt;id&gt;</td><td>Previews in the list of downloads</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>*.corrupt</td><td>A settings, cookies or queue file that could not be read, set aside rather than written over</td><td><span class="sealed">sealed</span></td></tr>
+        <tr><td>format-3</td><td>An empty marker: every file is in the current format</td><td><span class="clear">clear</span></td></tr>
       </tbody>
     </table>
   </div>
   <ul class="list">
-    <li><code>&lt;id&gt;</code> is a random UUID, so file names say nothing about what's inside. The number of files, and their padded sizes, remain visible.</li>
+    <li><code>&lt;id&gt;</code> is a random UUID, so file names say nothing about what's inside. The number of files, and their padded sizes, remain visible: media to within 64 KiB, the rest to within 4 KiB.</li>
     <li>Outside the vault, in clear: the network choice (Tor or direct, and Orbot's port), the app's language before Android 13, and the built-in browser's engine files, its configuration and a profile that keeps the route it was last set to and the languages pages were asked in, but nothing of a visit.</li>
     <li>Android's own app backup is off. The app makes backups of its own: a ZIP of the sealed files and the header as they lie on storage, which the vault's password alone protects.</li>
   </ul>
@@ -202,7 +210,7 @@
   </div>
   <div class="caveat">
     <span class="kicker">Honest caveat</span>
-    <p>On Android's runtime this is best effort. Strings are immutable, the garbage collector can leave copies behind, and bitmaps and video buffers belong to the platform. The app can't wipe memory it doesn't own.</p>
+    <p>On Android's runtime this is best effort. Strings are immutable, the garbage collector can leave copies behind, and bitmaps and video buffers belong to the platform. The crypto libraries keep copies of keys in objects of their own, the <span class="nb">ML-KEM</span> private key's included, until the garbage collector reuses them. The app can't wipe memory it doesn't own.</p>
   </div>
 </section>
 
@@ -230,12 +238,13 @@
   </figure>
   <ul class="list">
     <li>Every request of the app's own goes out through a client pointed only at Orbot's SOCKS port while Tor is on.</li>
-    <li>Connections opened before Tor was switched on are dropped.</li>
+    <li>Turning Tor on or off stops everything under way. Downloads stay listed, to be retried by hand: a queue that carried on by itself would show both routes the same run of posts.</li>
+    <li>Before the first choice between Tor and a direct connection, nothing leaves the app at all.</li>
     <li>A local listener is not trusted as Tor until check.torproject.org confirms the exit.</li>
     <li>The port is a setting, 9050 by default. It is never taken from a broadcast, which any app could send.</li>
     <li>The built-in browser's engine takes the same route through its own settings: every request to Orbot's port, the phone's own addresses included, no lookup of its own, no fallback. If it did not take them, it does not open.</li>
     <li>What a site hands out along one route, cookies, anti-bot passes and TLS sessions, is never shown along the other.</li>
-    <li>External links open in Tor Browser.</li>
+    <li>External links open in Tor Browser. Without it, a link can only be copied, unless a <a href="#risky">risky option</a> is on.</li>
   </ul>
 </section>
 

@@ -354,6 +354,8 @@ body.glow {
 .box .note { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
 .arrow { flex: 0 0 auto; align-self: center; color: var(--muted); }
 .arrow svg { stroke-width: 1.8; }
+/* The name of an algorithm, never broken at its hyphens. */
+.nb { white-space: nowrap; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; }
 .fact { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: 24px; background: var(--card); }
 .fact strong { font-size: 16px; font-weight: 750; }
