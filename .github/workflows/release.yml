@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       # Gradle's cache comes from setup-java: from v6 on, setup-gradle keeps its cache in a
       # proprietary component, so only the wrapper check is taken from gradle/actions.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # No Gradle cache: the build that gets signed takes nothing from earlier runs, which a tag's
       # run may restore from the default branch, task outputs included.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
