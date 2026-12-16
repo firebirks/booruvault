@@ -6,6 +6,9 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ## [Unreleased]
 
+### Fixed
+- A backup no longer leaves out, without saying so, what the phone could not read. A file that could not be opened was taken for one deleted meanwhile, and a vault folder that could not be listed for an empty one, and the backup still said it had succeeded. It now stops and says it failed.
+
 ## [0.8.1] - 2026-12-16
 
 ### Security
