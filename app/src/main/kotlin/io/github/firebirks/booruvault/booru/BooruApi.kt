@@ -87,11 +87,12 @@ object BooruApiFactory {
 /**
  * Runs every call on the IO dispatcher. Callers are often view models on the main thread, and
  * reading a response body or parsing a page there is refused by Android (NetworkOnMainThread).
+ * Every post leaves it [bounded], whichever engine read it.
  */
 private class OffMainThread(private val api: BooruApi) : BooruApi {
-    override suspend fun posts(tags: String, page: Int, limit: Int) = withContext(Dispatchers.IO) { api.posts(tags, page, limit) }
+    override suspend fun posts(tags: String, page: Int, limit: Int) = withContext(Dispatchers.IO) { api.posts(tags, page, limit).map { it.bounded() } }
     override suspend fun autocomplete(query: String) = withContext(Dispatchers.IO) { api.autocomplete(query) }
-    override suspend fun resolve(post: Post) = withContext(Dispatchers.IO) { api.resolve(post) }
+    override suspend fun resolve(post: Post) = withContext(Dispatchers.IO) { api.resolve(post).bounded() }
 }
 
 /** The tag being typed: the last word, without a leading exclusion or "or" marker. */

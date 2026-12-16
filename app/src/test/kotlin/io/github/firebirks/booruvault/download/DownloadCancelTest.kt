@@ -29,6 +29,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -62,11 +63,15 @@ class DownloadCancelTest {
         private val open = CopyOnWriteArrayList<Socket>()
         val port: Int get() = server.localPort
 
+        /** How many connections were ever made to it. */
+        val accepted = AtomicInteger()
+
         init {
             thread(isDaemon = true) {
                 while (!server.isClosed) {
                     val socket = runCatching { server.accept() }.getOrNull() ?: break
                     open += socket
+                    accepted.incrementAndGet()
                     thread(isDaemon = true) {
                         runCatching {
                             val reader = socket.getInputStream().bufferedReader()
@@ -193,6 +198,30 @@ class DownloadCancelTest {
         }
         Unit
     }
+
+    @Test
+    fun `a route switch stops what is under way and what waits, and nothing goes on by itself`() = runBlocking {
+        StallingServer().use { server ->
+            val downloads = manager()
+            downloads.enqueue((1L..5L).map { post(it, server.port) }, source)
+            withTimeout(10_000) { downloads.tasks.first { list -> list.count { it.bytes > 0 } == 3 } }
+
+            downloads.routeSwitched()
+            withTimeout(5000) { downloads.tasks.first { list -> list.all { it.status == DownloadStatus.CANCELLED } } }
+            // The places are free now: what waited for one must not take it along the new route,
+            // and what was cut must not ask for its rest there.
+            delay(1000)
+            assertEquals(3, server.accepted.get())
+            assertTrue(downloads.tasks.value.all { it.status == DownloadStatus.CANCELLED })
+
+            // They stay listed, and go out again when the user says so.
+            downloads.retryFailed()
+            withTimeout(10_000) { downloads.tasks.first { list -> list.count { it.bytes > 0 } == 3 } }
+            downloads.cancelAll()
+        }
+        Unit
+    }
+
     @Test
     fun `downloads take their places in the order they were queued`() = runBlocking {
         // Many times over: left to chance, the order comes out right most of the time.

@@ -8,26 +8,31 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
-# Actions are pinned to the commit of the release named beside each, and fdroidserver to its
-# version: a tag can be moved to other code, a commit cannot.
+# Actions are pinned to the commit of the release named beside each, and fdroidserver, with
+# everything it installs, to the hashes in fdroid/: a tag can be moved to other code, and a
+# dependency named alone is whatever is newest, while a commit or a hash stays put.
 jobs:
-  release:
+  # Everything the project takes from others runs here: Gradle, its plugins, the libraries under
+  # the tests. So nothing is here for it to take: no signing key, and a token that only reads. The
+  # APKs leave unsigned, for the job after, which runs on a machine none of that has touched.
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Gradle's cache comes from setup-java: from v6 on, setup-gradle keeps its cache in a
       # proprietary component, so only the wrapper check is taken from gradle/actions.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      # No Gradle cache: the build that gets the signing key takes nothing from earlier runs, which
-      # a tag's run may restore from the default branch, task outputs included.
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # No Gradle cache: the build that gets signed takes nothing from earlier runs, which a tag's
+      # run may restore from the default branch, task outputs included.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
       - name: Check that the tag names the version being built
-        id: version
         run: |
           name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           code=$(sed -n 's/^ *versionCode = \([0-9]*\)/\1/p' app/build.gradle.kts)
@@ -48,37 +53,74 @@ jobs:
             echo "temporary debugging left in the app" >&2
             exit 1
           fi
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Install the SDK platform the engine asks to be compiled against
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
-      - name: Put the signing key where the build reads it
+      - name: Test and build the release APKs, unsigned
+        run: ./gradlew --no-build-cache testDebugUnitTest assembleRelease
+      # arm64-v8a and armeabi-v7a are published. The x86_64 APK is built too, for emulators, and
+      # stays here: a release would carry 100 MB more for phones that do not exist.
+      - name: Hand the APKs to the job that signs them
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+            app/build/outputs/apk/release/app-armeabi-v7a-release-unsigned.apk
+
+  # Signs and publishes, and builds nothing: the key meets only what the runner's image and the
+  # Android SDK bring, never a plugin or a library of the project's.
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: unsigned
+      - name: Install the SDK tools that sign
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" > /dev/null
+      - name: Sign the APKs and write their checksums
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          # The certificate the published releases are signed with. Phones take an update from no
+          # other, so an APK signed with another key must not go out.
+          CERTIFICATE: 5b0565669c39075b8d0a13c6d1c956fdb32aa525caac0e65499b24f5a9fcfefb
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          cat > keystore.properties <<EOF
-          storeFile=$RUNNER_TEMP/release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=booruvault
-          keyPassword=$KEY_PASSWORD
-          EOF
-      - name: Test and build the signed release APKs
-        run: ./gradlew --no-build-cache testDebugUnitTest assembleRelease
-      - name: Remove the signing key
-        if: always()
-        run: rm -f keystore.properties "$RUNNER_TEMP/release.jks"
-      # arm64-v8a and armeabi-v7a are published. The x86_64 APK is built too, for emulators, and
-      # stays here: a release would carry 100 MB more for phones that do not exist.
-      - name: Name the APKs and write their checksums
-        run: |
+          name=${GITHUB_REF_NAME#v}
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          keystore="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077 && echo "$KEYSTORE_BASE64" | base64 -d > "$keystore")
           mkdir dist
           total=0
           for abi in arm64-v8a armeabi-v7a; do
-            apk="booruvault-${{ steps.version.outputs.name }}-$abi.apk"
-            cp "app/build/outputs/apk/release/app-$abi-release.apk" "dist/$apk"
+            apk="booruvault-$name-$abi.apk"
+            # Scheme v2 alone, as the Android plugin signed the releases before: every Android
+            # the app runs on reads it.
+            "$tools/apksigner" sign --ks "$keystore" --ks-key-alias booruvault \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --v1-signing-enabled false --v2-signing-enabled true \
+              --v3-signing-enabled false --v4-signing-enabled false \
+              --out "dist/$apk" "unsigned/app-$abi-release-unsigned.apk"
+            "$tools/zipalign" -c -P 16 4 "dist/$apk"
+            signer=$("$tools/apksigner" verify --print-certs "dist/$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [ "$signer" != "$CERTIFICATE" ]; then
+              echo "$apk is signed with certificate $signer, not the project's" >&2
+              exit 1
+            fi
             (cd dist && sha256sum "$apk" > "$apk.sha256")
             total=$((total + $(stat -c %s "dist/$apk")))
           done
@@ -92,9 +134,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          code=$(sed -n 's/^ *versionCode = \([0-9]*\)/\1/p' app/build.gradle.kts)
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "BooruVault ${{ steps.version.outputs.name }}" \
-            --notes-file "fastlane/metadata/android/en-US/changelogs/${{ steps.version.outputs.code }}.txt"
+            --title "BooruVault ${GITHUB_REF_NAME#v}" \
+            --notes-file "fastlane/metadata/android/en-US/changelogs/$code.txt"
 
   # The same APKs, served from the project's own F-Droid repository on GitHub Pages. The index
   # is signed with the repository key held in the secrets, and the repository carries the latest
@@ -118,11 +161,18 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      # It runs while the repository's key is on disk, and so does everything it brings in. Four
+      # of those are published as source only; they are built with the pinned setuptools and
+      # babel, not with whatever pip would fetch for an isolated build.
       - name: Install fdroidserver
-        run: pip install fdroidserver==2.4.5
+        run: |
+          pip install --require-hashes --no-deps -r fdroid/build-requirements.txt
+          pip install --require-hashes --no-deps --no-build-isolation -r fdroid/requirements.txt
       - name: Lay out the repository working directory
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
 /** Shimmie2 sites (rule34.paheal and many small boorus), read through their web pages. */
@@ -24,13 +23,14 @@ class ShimmieApi(source: BooruSource, client: Call.Factory, json: Json) : BaseBo
             // Past the last page Shimmie answers 404 with "No posts matched".
             if (e.code == 404) return emptyList() else throw e
         }
-        return ShimmieHtml.parseList(html, url.toString(), source.id)
+        return readPage { ShimmieHtml.parseList(html, url.toString(), source.id) }
     }
 
     override suspend fun resolve(post: Post): Post {
         if (!post.needsResolve) return post
         val url = post.postUrl.toHttpUrlOrNull() ?: throw BooruException(Problem.Code.BAD_URL, post.postUrl)
-        return ShimmieHtml.parsePost(getHtml(url), post.postUrl, post)
+        val html = getHtml(url)
+        return readPage { ShimmieHtml.parsePost(html, post.postUrl, post) }
     }
 
     /** `{"tag": count}` on most versions, `{"tag": {"count": n}}` on newer ones. */
@@ -49,8 +49,12 @@ class ShimmieApi(source: BooruSource, client: Call.Factory, json: Json) : BaseBo
 }
 
 object ShimmieHtml {
+    // Bounded on both sides: with `\d+` a title of many digits and no `x` took time that grew
+    // with the square of its length, and a page's thumbnails could keep a thread busy for hours.
+    private val DIMENSIONS = Regex("(?<!\\d)(\\d{1,6})x(\\d{1,6})(?!\\d)")
+
     fun parseList(html: String, pageUrl: String, sourceId: String): List<Post> {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         return doc.select("div.shm-thumb[data-post-id], a.shm-thumb[data-post-id]").mapNotNull { thumb(it, sourceId) }
     }
 
@@ -59,7 +63,7 @@ object ShimmieHtml {
         val link = if (el.tagName() == "a") el else el.selectFirst("a.shm-thumb-link") ?: el.selectFirst("a[href*=/post/view/]") ?: return null
         val img = el.selectFirst("img")
         val title = img?.attr("title").orEmpty()
-        val dims = Regex("(\\d+)x(\\d+)").find(title)
+        val dims = DIMENSIONS.find(title)
         val ext = Mimes.extension(el.attr("data-mime"))
             ?: Regex("//\\s*([a-z0-9]{2,5})\\b").findAll(title).lastOrNull()?.groupValues?.get(1)
             ?: "jpg"
@@ -85,7 +89,7 @@ object ShimmieHtml {
     }
 
     fun parsePost(html: String, pageUrl: String, post: Post): Post {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         val main = doc.selectFirst("#main_image")
         val file = when {
             main == null -> null

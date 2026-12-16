@@ -444,9 +444,12 @@ class DownloadManager(
                     val allowed = posts.filter { seen.add(it.id) && policy.allows(it) }.take(batch.target - found)
                     barren = if (allowed.isEmpty()) barren + 1 else 0
                     found += allowed.size
-                    // A cancellation that came while the page was being read must not queue it.
-                    ensureActive()
-                    enqueue(allowed, batch.source)
+                    // A cancellation that came while the page was being read must not queue it, and
+                    // one that comes now waits for the page to be queued, and takes it too.
+                    synchronized(liveLock) {
+                        ensureActive()
+                        enqueue(allowed, batch.source)
+                    }
                     page++
                     _batches.update { list -> list.map { if (it.key == batch.key) it.copy(found = found, nextPage = page) else it } }
                 }
@@ -497,7 +500,7 @@ class DownloadManager(
     }
 
     /** Stops everything under way; the entries stay listed, as cancelled or stopped, to be retried. */
-    fun cancelAll() {
+    fun cancelAll() = synchronized(liveLock) {
         _batches.value.forEach { cancelBatch(it.key) }
         _tasks.value.filter { it.active }.forEach { cancel(it.key) }
     }
@@ -530,8 +533,17 @@ class DownloadManager(
         challengedKeys(_tasks.value, sourceId).forEach(::retry)
     }
 
-    /** A check passed along the other route says nothing about this one: it may be offered again. */
-    fun routeChanged() = checkedAt.clear()
+    /**
+     * Tor was turned on or off. Everything under way stops and stays listed, to be retried by
+     * hand: a transfer going on along the old route would leave from the address the user has
+     * just turned away from, and a queue that carried on by itself along the new one would show
+     * both ends the same run of posts. A check passed along the old route says nothing about the
+     * new one: it may be offered again.
+     */
+    fun routeSwitched() {
+        checkedAt.clear()
+        cancelAll()
+    }
 
     /** Takes off the list what is done or skipped; what failed or was cancelled stays, to be retried. */
     fun clearFinished() {

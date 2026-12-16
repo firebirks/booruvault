@@ -270,6 +270,12 @@ class VaultStore(
             metaDir.mkdirs()
             val tmp = File(metaDir, "${item.id}.tmp")
             val bytes = json.encodeToString(VaultItem.serializer(), item).toByteArray()
+            // A restore refuses a metadata file over 4 MiB, and with it the whole backup: one
+            // that large is refused here instead, where the download fails and nothing is lost.
+            if (bytes.size > MAX_META_BYTES) {
+                bytes.fill(0)
+                throw ProblemException(Problem.Code.BAD_RESPONSE)
+            }
             try {
                 SealedOutputStream(SyncedFileOutputStream(tmp).buffered(), recipient, quantum = SealedFormat.SMALL_QUANTUM).use { it.write(bytes) }
             } finally {
@@ -519,6 +525,14 @@ class VaultStore(
     companion object {
         /** The most one media file may hold; a download or import past it is dropped. */
         const val MAX_MEDIA_BYTES = 2L shl 30
+
+        /**
+         * The most an item's metadata may weigh before it is sealed: sealing adds its padding and
+         * chunk tags, still under the 4 MiB a restore takes. A post the app read makes a few
+         * kilobytes as a rule, and under two megabytes at the very most (see
+         * [io.github.firebirks.booruvault.booru.bounded]).
+         */
+        const val MAX_META_BYTES = 3 shl 20
 
         internal val ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 

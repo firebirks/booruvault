@@ -6,6 +6,18 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-16
+
+### Security
+- A site can no longer end the app with an answer that is small to send and huge to hold. Answers were limited to 8 MiB as they arrive, but a page or a JSON answer of that size can take hundreds of megabytes once parsed, more than many phones give an app. The selected source is loaded at every unlock, so a hostile one ended the app at every unlock. What an answer becomes is now limited too, pages are read one at a time, and one too large is reported as a bad answer.
+- A post can no longer make backups impossible to restore. A post's tags were kept whatever their number and length, while a restore refuses an item whose details weigh over 4 MiB, and the whole backup with it: every backup made after saving such a post said it had succeeded, and none could be restored. A post now keeps at most 1,000 tags of at most 200 characters, and an item whose details would still weigh too much is not saved. An item saved that way before is left as it is, and a backup with it in still cannot be restored: delete it first.
+- Turning Tor on or off stops what was under way. A file or a video already being received went on along the old route, so from the home address after Tor was turned on, and the download queue then carried on by itself along the new one, which showed the two to be the same person. Downloads and collections now stop and stay listed, to be retried by hand, and an image or a video being received is cut. Changing Orbot's port alone stops no download.
+- The built-in browsers' engine is the GeckoView of Firefox 162.0.1, where it was that of 162.0: it fixes CVE-2026-151049, a flaw of high impact in how pages are laid out, listed in Mozilla's advisory [MFSA 2026-142](https://www.mozilla.org/security/advisories/mfsa2026-142/).
+- The key releases are signed with is no longer on the machine that builds them. The project's release workflow now signs in a job of its own, where neither the build's plugins nor the libraries the app is made with have run, and the tool that makes the F-Droid repository is installed with everything it needs pinned to its hashes.
+
+### Fixed
+- A page of a Shimmie board with a very long run of digits in a thumbnail's title no longer keeps the app reading it for minutes or more.
+
 ## [0.8.0] - 2026-12-12
 
 ### Security
@@ -235,6 +247,7 @@ First release.
 - A built-in browser for logins and anti-bot checks.
 - 20 languages.
 
+[0.8.1]: https://github.com/firebirks/booruvault/releases/tag/v0.8.1
 [0.8.0]: https://github.com/firebirks/booruvault/releases/tag/v0.8.0
 [0.7.0]: https://github.com/firebirks/booruvault/releases/tag/v0.7.0
 [0.6.1]: https://github.com/firebirks/booruvault/releases/tag/v0.6.1

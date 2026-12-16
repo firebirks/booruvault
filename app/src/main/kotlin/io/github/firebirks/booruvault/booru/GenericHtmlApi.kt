@@ -4,7 +4,6 @@ import io.github.firebirks.booruvault.util.Problem
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
 
@@ -21,7 +20,8 @@ class GenericHtmlApi(source: BooruSource, client: Call.Factory, json: Json) : Ba
             .replace("{tags}", URLEncoder.encode(tags.trim(), "UTF-8"))
             .replace("{page}", page.toString())
         val url = address.toHttpUrlOrNull() ?: throw BooruException(Problem.Code.BAD_URL, address)
-        return GenericHtml.extract(getHtml(url), url.toString(), source.id)
+        val html = getHtml(url)
+        return readPage { GenericHtml.extract(html, url.toString(), source.id) }
     }
 
     override suspend fun autocomplete(query: String): List<TagSuggestion> = emptyList()
@@ -38,7 +38,7 @@ object GenericHtml {
      * on their own. Icons and other small images are skipped where the page states a size.
      */
     fun extract(html: String, pageUrl: String, sourceId: String): List<Post> {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         val found = LinkedHashMap<String, Post>()
 
         fun add(file: String, preview: String?, width: Int = 0, height: Int = 0) {

@@ -130,7 +130,8 @@ class GelbooruApi(
             .addQueryParameter("tags", tags.trim().ifBlank { "all" })
             .addQueryParameter("pid", offset.toString())
             .build()
-        val list = GelbooruHtml.parseList(getHtml(url), url.toString(), source.id)
+        val html = getHtml(url)
+        val list = readPage { GelbooruHtml.parseList(html, url.toString(), source.id) }
         list.perPage?.let { pageSizes[webBase.host] = it }
         return list
     }
@@ -138,7 +139,8 @@ class GelbooruApi(
     override suspend fun resolve(post: Post): Post {
         if (!post.needsResolve) return post
         val url = post.postUrl.toHttpUrlOrNull() ?: throw BooruException(Problem.Code.BAD_URL, post.postUrl)
-        return GelbooruHtml.parsePost(getHtml(url), post.postUrl, post)
+        val html = getHtml(url)
+        return readPage { GelbooruHtml.parsePost(html, post.postUrl, post) }
     }
 
     override suspend fun autocomplete(query: String): List<TagSuggestion> {

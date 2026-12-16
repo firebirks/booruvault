@@ -1,7 +1,6 @@
 package io.github.firebirks.booruvault.booru
 
 import io.github.firebirks.booruvault.util.Problem
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -13,7 +12,7 @@ object GelbooruHtml {
     class ListPage(val posts: List<Post>, val perPage: Int?, val looksLikeList: Boolean)
 
     fun parseList(html: String, pageUrl: String, sourceId: String): ListPage {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         val posts = doc.select("span.thumb, article.thumbnail-preview, div.thumbnail-preview").mapNotNull { thumb(it, sourceId) }
         // The paginator links by offset, to every page near this one but not to this one: the
         // nearest offset either side of this page's is a page away.
@@ -66,7 +65,7 @@ object GelbooruHtml {
     }
 
     fun parsePost(html: String, pageUrl: String, post: Post): Post {
-        val doc = Jsoup.parse(html, pageUrl)
+        val doc = parsePage(html, pageUrl)
         val image = doc.selectFirst("img#image")?.absUrl("src")?.ifBlank { null }
         val video = doc.selectFirst("video source[src]")?.absUrl("src")?.ifBlank { null }
             ?: doc.selectFirst("video[src]")?.absUrl("src")?.ifBlank { null }
