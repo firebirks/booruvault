@@ -256,7 +256,7 @@ app/src/main/kotlin/io/github/firebirks/booruvault/
 └── util/
 ```
 
-`site/` is the project's web site: three pages of plain HTML and one stylesheet, with no scripts, web fonts or anything fetched from elsewhere, an azure palette with a light and a dark theme taken from the reader's system. Its screenshots show landscapes drawn for the purpose, no site's content. The release workflow deploys what `site/` holds to the root of the project's Pages site, beside the F-Droid repository under `fdroid/repo`.
+`site/` is the project's web site: three pages of plain HTML and one stylesheet, with no scripts, web fonts or anything fetched from elsewhere, an azure palette with a light and a dark theme taken from the reader's system. Its screenshots show illustrations generated with AI for the purpose, no site's content. The release workflow deploys what `site/` holds to the root of the project's Pages site, beside the F-Droid repository under `fdroid/repo`.
 
 Between two releases the pages go online with the `Site` workflow, started by hand on `main` from the repository's Actions page. Pages replaces a site whole, so the workflow deploys the F-Droid repository again beside them: `tools/live-fdroid-repo.py` reads back from the site the files the last release put there, and stops before anything is deployed unless the indexes carry the repository's signature, every file they name has the checksum they give, and the version is that of the latest GitHub release. It uses no key. Do not start it while a release is under way. Should the site ever lose the F-Droid repository, running the last release's `fdroid` job again puts it back, with the pages as they were at that tag; GitHub lets a job be run again for thirty days.
 
