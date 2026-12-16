@@ -97,11 +97,7 @@ body.glow {
 }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); text-decoration: none; }
 .brand:hover { color: var(--ink); }
-.brand-mark {
-  display: flex; align-items: center; justify-content: center; width: 36px; height: 36px;
-  border-radius: 11px; background: var(--primary); color: var(--primary-ink);
-}
-.brand-mark svg { stroke-width: 2.2; }
+.brand-mark { display: block; width: 36px; height: 36px; }
 .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
 .nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 15px; font-weight: 600; }
 .nav a {
@@ -415,7 +411,7 @@ body.glow {
 .foot-in { max-width: 1240px; margin: 0 auto; padding: 56px clamp(16px, 4vw, 40px) 40px; display: flex; flex-direction: column; gap: 40px; }
 .foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 40px 64px; }
 .foot-about { max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
-.foot-about .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+.foot-about .brand-mark { width: 32px; height: 32px; }
 .foot-cols { display: flex; flex-wrap: wrap; gap: 32px 72px; }
 .foot-nav { display: flex; flex-direction: column; gap: 6px; }
 .foot-nav h2 { font-size: 14px; font-weight: 750; color: var(--ink); }
