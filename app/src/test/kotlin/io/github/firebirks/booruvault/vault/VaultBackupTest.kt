@@ -23,11 +23,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -232,6 +234,40 @@ class VaultBackupTest {
             assertEquals(Problem.Code.BACKUP_KEY_CHANGED, e.problem.code)
         }
         assertTrue(changed)
+    }
+
+    private suspend fun assertReadFailureStopsBackup(phone: Phone, path: File) {
+        // Root and some filesystems can still read a file with all read bits cleared.
+        try {
+            assumeTrue(path.setReadable(false, false) && !path.canRead())
+            try {
+                phone.backedUp()
+                fail("an unreadable vault path was silently omitted")
+            } catch (_: IOException) {
+                // The caller discards the incomplete output.
+            }
+        } finally {
+            path.setReadable(true, true)
+        }
+    }
+
+    @Test
+    fun `an unreadable media file is not a deletion`() = runBlocking {
+        val phone = Phone()
+        phone.create()
+        val id = phone.add(Random(1).nextBytes(1000), "a.png")
+        phone.add(Random(2).nextBytes(1000), "b.png")
+        phone.awaitItems(2)
+        assertReadFailureStopsBackup(phone, File(phone.root, "media/$id"))
+    }
+
+    @Test
+    fun `a meta folder that cannot be listed is not an empty vault`() = runBlocking {
+        val phone = Phone()
+        phone.create()
+        phone.add(Random(1).nextBytes(1000), "a.png")
+        phone.awaitItems(1)
+        assertReadFailureStopsBackup(phone, File(phone.root, "meta"))
     }
 
     @Test

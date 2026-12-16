@@ -10,11 +10,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.util.TimeZone
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -75,7 +75,15 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
     suspend fun write(out: OutputStream, onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }): Summary = withContext(Dispatchers.IO) {
         val header = vault.headerForBackup() ?: throw ProblemException(Problem.Code.NO_VAULT)
         val config = File(root, CONFIG)
-        val ids = File(root, META).list().orEmpty().filter(VaultStore.ID::matches)
+        // A new vault may have no meta folder yet. Failure to list one that is there
+        // must never turn a populated vault into a successful empty backup.
+        val ids = try {
+            Files.newDirectoryStream(File(root, META).toPath()).use { dir ->
+                dir.map { it.fileName.toString() }.filter(VaultStore.ID::matches)
+            }
+        } catch (_: NoSuchFileException) {
+            emptyList()
+        }
         val total = config.length() + ids.sumOf { id -> ITEM_DIRS.sumOf { File(File(root, it), id).length() } }
         val context = coroutineContext
         var done = 0L
@@ -107,19 +115,16 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
             // Opened together, before any of the item is written: a file replaced or deleted
             // from here on is still read whole, as it was, through the stream that holds it.
             val meta = open(File(File(root, META), id)) ?: continue
-            val media = open(File(File(root, MEDIA), id))
-            val thumb = open(File(File(root, THUMBS), id))
-            try {
-                // Deleted since the listing: its metadata went first, and stands for nothing now.
-                if (media == null) continue
-                copy("$MEDIA/$id", media)
-                thumb?.let { copy("$THUMBS/$id", it) }
-                copy("$META/$id", meta)
-                items++
-            } finally {
-                meta.close()
-                media?.close()
-                thumb?.close()
+            meta.use {
+                val media = open(File(File(root, MEDIA), id)) ?: return@use
+                media.use {
+                    open(File(File(root, THUMBS), id)).use { thumb ->
+                        copy("$MEDIA/$id", media)
+                        thumb?.let { copy("$THUMBS/$id", it) }
+                        copy("$META/$id", meta)
+                        items++
+                    }
+                }
             }
         }
         val current = vault.headerForBackup() ?: throw ProblemException(Problem.Code.NO_VAULT)
@@ -282,9 +287,11 @@ class VaultBackup(private val root: File, private val vault: VaultManager, priva
 
     private fun unreadable(cause: Throwable? = null) = ProblemException(Problem(Problem.Code.BACKUP_UNREADABLE), cause)
 
-    private fun open(file: File): FileInputStream? = try {
-        FileInputStream(file)
-    } catch (_: FileNotFoundException) {
+    // A concurrent deletion is expected. Access denied and other I/O errors must stop
+    // the backup, even when the file could be listed and its length was known.
+    private fun open(file: File): InputStream? = try {
+        Files.newInputStream(file.toPath())
+    } catch (_: NoSuchFileException) {
         null
     }
 
