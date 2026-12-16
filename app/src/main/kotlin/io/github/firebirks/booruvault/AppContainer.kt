@@ -21,6 +21,7 @@ import io.github.firebirks.booruvault.download.QueuePreviewKeyer
 import io.github.firebirks.booruvault.net.Challenge
 import io.github.firebirks.booruvault.net.GeckoEngine
 import io.github.firebirks.booruvault.net.HiddenBrowser
+import io.github.firebirks.booruvault.net.LiveCalls
 import io.github.firebirks.booruvault.net.RouteChoiceGate
 import io.github.firebirks.booruvault.net.RouteTls
 import io.github.firebirks.booruvault.net.RoutedClient
@@ -102,6 +103,9 @@ class AppContainer(private val context: Context) {
     val gecko = GeckoEngine(context)
     private val tls = RouteTls()
 
+    /** What [httpBase] and the clients made from it have under way, for a route switch to end. */
+    private val liveCalls = LiveCalls()
+
     /**
      * The app's only HTTP client: API calls, images (Coil), video (Media3), downloads. With Tor on
      * it can reach the network only through Orbot, and cannot resolve names itself. Callers get it
@@ -125,7 +129,7 @@ class AppContainer(private val context: Context) {
         .addNetworkInterceptor(TorRouteGuard({ tor.enabled }, { tor.verified }))
         .addNetworkInterceptor(SiteHeaders(cookies))
         // A port that refuses the connection has lost Orbot: its verdict goes, the port is probed again.
-        .eventListener(TorListenerWatch(tor::listenerLost))
+        .eventListener(TorListenerWatch(tor::listenerLost) + liveCalls)
         .build()
 
     val http: RoutedClient = tor.routed(httpBase)
@@ -168,13 +172,19 @@ class AppContainer(private val context: Context) {
         // Connections opened along the old route must not be reused along the new one. Closing
         // a TLS socket writes a close alert, which the main thread, where the switch is flipped,
         // is not allowed to do; until the pool is empty the route guard refuses the old ones.
-        tor.onRouteChanged = {
-            downloads.routeChanged()
+        tor.onRouteChanged = { switched ->
+            // Nothing begun along one route goes on, or is taken up again by itself, along the
+            // other: the two would be tied by what they carry.
+            if (switched) downloads.routeSwitched()
+            // Taken here, before anything can be asked along the new route.
+            val before = if (switched) liveCalls.now() else emptyList()
             // The engine leaves the old route too, until a browser applies the new one.
             scope.launch(Dispatchers.Main) { gecko.park() }
             scope.launch(Dispatchers.IO) {
                 httpBase.dispatcher.cancelAll()
                 apiBase.dispatcher.cancelAll()
+                // An answer being read, a video's above all, has left the dispatcher.
+                before.forEach { it.cancel() }
                 httpBase.connectionPool.evictAll()
                 // Only now can a request be made that the cancellation will not take with it.
                 tor.routeSettled()

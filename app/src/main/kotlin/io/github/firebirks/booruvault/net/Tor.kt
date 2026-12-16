@@ -35,6 +35,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -129,8 +130,12 @@ class TorManager(private val context: Context, private val scope: CoroutineScope
 
     val dns: okhttp3.Dns = TorAwareDns { enabled }
 
-    /** Called when the route changes, so pooled connections opened the other way are dropped. */
-    var onRouteChanged: () -> Unit = {}
+    /**
+     * Called when the way out changes, so that what was opened the other way is dropped.
+     * `switched` says whether Tor was turned on or off, rather than Orbot's port changed under it:
+     * only then would work begun before the change go on along the other route.
+     */
+    var onRouteChanged: (switched: Boolean) -> Unit = {}
 
     /**
      * Said by [onRouteChanged]'s work once the connections of the old route are cancelled and
@@ -171,11 +176,12 @@ class TorManager(private val context: Context, private val scope: CoroutineScope
     }
 
     fun setEnabled(value: Boolean, refresh: Boolean = true) {
+        val switched = value != enabled
         prefs.edit().putBoolean(KEY_ENABLED, value).commit()
         // The port and the count of settled route changes are kept: the count going back would
         // read as a change settled, before this one's connections are dropped.
         _state.update { TorState(value, if (value) TorStatus.CHECKING else TorStatus.DISABLED, socksPort = it.socksPort, routeChanges = it.routeChanges) }
-        onRouteChanged()
+        onRouteChanged(switched)
         if (value && refresh) refreshStatus()
     }
 
@@ -185,7 +191,7 @@ class TorManager(private val context: Context, private val scope: CoroutineScope
         if (port == _state.value.socksPort) return true
         prefs.edit().putInt(KEY_PORT, port).commit()
         _state.update { it.copy(socksPort = port, verifiedExit = null, verifyError = null) }
-        onRouteChanged()
+        onRouteChanged(false)
         refreshStatus()
         return true
     }
@@ -599,6 +605,30 @@ class TorListenerWatch(private val onListenerLost: () -> Unit) : EventListener()
         // of the listener: the grid scrolls on, a viewer closes, the vault locks.
         if (call.isCanceled()) return
         if (proxy.type() == Proxy.Type.SOCKS && socksListenerLost(ioe)) onListenerLost()
+    }
+}
+
+/**
+ * The calls under way, from the moment each is started until its answer has been read to the end
+ * or closed. The dispatcher knows a call only until its headers arrive: a video playing, an image
+ * or a file being read has left it by then, and its `cancelAll` passes them by.
+ */
+class LiveCalls : EventListener() {
+    private val calls: MutableSet<Call> = ConcurrentHashMap.newKeySet()
+
+    /** The calls under way now; those started later are not among them. */
+    fun now(): List<Call> = calls.toList()
+
+    override fun callStart(call: Call) {
+        calls += call
+    }
+
+    override fun callEnd(call: Call) {
+        calls -= call
+    }
+
+    override fun callFailed(call: Call, ioe: IOException) {
+        calls -= call
     }
 }
 

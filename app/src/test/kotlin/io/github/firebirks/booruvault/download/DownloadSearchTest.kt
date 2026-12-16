@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -260,6 +261,28 @@ class DownloadSearchTest {
         downloads.settled()
         assertEquals((1L..179L).toSet(), downloads.queuedIds())
         assertTrue(downloads.batches.value.isEmpty())
+    }
+
+    @Test
+    fun `a route switch stops a collection, which picks up from the same page when retried`() = runBlocking {
+        val pages = sized(42, 100, 37)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = FakeApi(before = { page -> if (page == 2) gate.await() }, pages = pages)
+        val downloads = manager(api)
+        downloads.downloadSearch(source, "pikachu", 500)
+        withTimeout(10_000) { downloads.batches.first { list -> list.any { it.found == 42 } } }
+
+        downloads.routeSwitched()
+        val stopped = downloads.settled().single()
+        assertTrue(stopped.stopped)
+        gate.complete(Unit)
+        delay(200)
+        assertEquals("no page is asked for along the new route", listOf(1, 2), api.asked)
+
+        downloads.retryBatch(stopped.key)
+        downloads.settled()
+        assertEquals(listOf(1, 2, 2, 3, 4), api.asked)
+        assertEquals((1L..179L).toSet(), downloads.queuedIds())
     }
 
     @Test
