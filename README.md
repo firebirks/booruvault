@@ -256,7 +256,7 @@ app/src/main/kotlin/io/github/firebirks/booruvault/
 └── util/
 ```
 
-`site/` is the project's web site: three pages of plain HTML and one stylesheet, with no scripts, web fonts or anything fetched from elsewhere, an azure palette with a light and a dark theme taken from the reader's system. It is not published yet; its screenshots are still to be taken. The release workflow deploys what `site/` holds to the root of the project's Pages site, beside the F-Droid repository under `fdroid/repo`.
+`site/` is the project's web site: three pages of plain HTML and one stylesheet, with no scripts, web fonts or anything fetched from elsewhere, an azure palette with a light and a dark theme taken from the reader's system. Its screenshots show landscapes drawn for the purpose, no site's content. It is not published yet. The release workflow deploys what `site/` holds to the root of the project's Pages site, beside the F-Droid repository under `fdroid/repo`.
 
 ## Limitations
 
