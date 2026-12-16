@@ -8,6 +8,7 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ### Security
 - Turning Tor on or off stops what was under way. A file or a video already being received went on along the old route, so from the home address after Tor was turned on, and the download queue then carried on by itself along the new one, which showed the two to be the same person. Downloads and collections now stop and stay listed, to be retried by hand, and an image or a video being received is cut. Changing Orbot's port alone stops no download.
+- The built-in browsers' engine is the GeckoView of Firefox 162.0.1, where it was that of 162.0: it fixes CVE-2026-151049, a flaw of high impact in how pages are laid out, listed in Mozilla's advisory [MFSA 2026-142](https://www.mozilla.org/security/advisories/mfsa2026-142/).
 
 ## [0.8.0] - 2026-12-12
 
