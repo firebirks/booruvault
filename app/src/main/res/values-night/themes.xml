@@ -4,5 +4,10 @@
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Where the system has no biometric prompt of its own, Android 8 above all, the library
+             shows an AppCompat dialog, which refuses a theme that is not AppCompat's, and takes
+             the colour of its errors from the activity's. -->
+        <item name="alertDialogTheme">@style/Theme.AppCompat.DayNight.Dialog.Alert</item>
+        <item name="colorError">?android:attr/colorError</item>
     </style>
 </resources>
