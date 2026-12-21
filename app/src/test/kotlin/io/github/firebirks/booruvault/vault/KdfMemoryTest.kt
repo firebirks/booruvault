@@ -36,6 +36,21 @@ class KdfMemoryTest {
     }
 
     @Test
+    fun `a new vault whose key runs out of memory says so and is not made`() = runBlocking {
+        val root = tmp.newFolder()
+        val vault = VaultManager(root, json, derive = { _, _ -> throw OutOfMemoryError("Argon2") })
+        val password = "password".toCharArray()
+        try {
+            vault.create(password, Kdf.newParams(memoryKiB = 1024, iterations = 1))
+            fail("the vault must not be made, nor the app end")
+        } catch (_: KdfMemoryException) {
+        }
+        assertTrue(password.all { it == '\u0000' })
+        assertEquals(VaultState.Missing, vault.state.value)
+        assertFalse(File(root, "vault.json").exists())
+    }
+
+    @Test
     fun `an unlock that runs out of memory says so`() = runBlocking {
         val root = tmp.newFolder()
         VaultManager(root, json).create("password".toCharArray(), Kdf.newParams(memoryKiB = 1024, iterations = 1))

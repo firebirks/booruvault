@@ -368,6 +368,7 @@ fun VaultSetupScreen(onCreated: () -> Unit) {
         }
     }
     val busy = working || restoring != null
+    val noMemory = stringResource(R.string.upgrade_no_memory)
 
     fun create() {
         if (!valid || busy) return
@@ -378,6 +379,11 @@ fun VaultSetupScreen(onCreated: () -> Unit) {
                 vault.create(password.toCharArray())
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: KdfMemoryException) {
+                // The key could not be derived for want of memory: said, not thrown.
+                working = false
+                error = noMemory
+                return@launch
             } catch (e: Exception) {
                 // The header could not be written: a full disk, most likely. Said here, not thrown.
                 working = false

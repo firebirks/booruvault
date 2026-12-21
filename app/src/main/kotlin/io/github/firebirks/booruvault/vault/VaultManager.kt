@@ -333,7 +333,9 @@ class VaultManager(
     /**
      * Makes a new vault, open, where there is none. Whatever is left in its folder, by a deletion
      * cut short for one, belongs to no vault and goes first: the new one would otherwise take it
-     * in, and carry files that nothing opens. [password] is wiped by every method that takes one.
+     * in, and carry files that nothing opens. Throws [KdfMemoryException], with no vault made, when
+     * the password cannot be turned into a key for want of memory. [password] is wiped by every
+     * method that takes one.
      */
     suspend fun create(password: CharArray, kdf: KdfParams = Kdf.newParams()) = mutex.withLock {
         withContext(Dispatchers.Default) {
@@ -341,11 +343,7 @@ class VaultManager(
             check(header == null && _state.value == VaultState.Missing && headerFile.isAbsent()) { "vault already exists" }
             val pair = HybridKem.generate()
             val created = try {
-                val kek = try {
-                    derive(password, kdf)
-                } finally {
-                    Secrets.wipe(password)
-                }
+                val kek = deriveWithin(password, kdf)
                 val wrapped = try {
                     wrapHybrid(kek, pair.privateKey)
                 } finally {
