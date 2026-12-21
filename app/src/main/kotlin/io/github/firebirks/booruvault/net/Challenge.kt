@@ -49,14 +49,16 @@ object Challenge {
 
     /**
      * Whether a built-in browser session started on [site] (a registrable domain) may navigate
-     * to [url]: the site itself, over https or the scheme it was opened with, and Cloudflare's
-     * challenge host. Anything else is where a page's script or link tries to take the user,
+     * to [url]: the site itself, over https, or over http for an onion opened that way, and
+     * Cloudflare's challenge host. Anything else is where a page's script or link tries to take the user,
      * and a password typed there would go to a site the bar does not name.
      */
-    fun allowedNavigation(site: String, startScheme: String, url: Uri): Boolean {
-        val host = url.host?.lowercase() ?: return false
-        val scheme = url.scheme?.lowercase() ?: return false
-        if (scheme != "https" && scheme != startScheme) return false
+    fun allowedNavigation(site: String, startScheme: String, url: Uri): Boolean = allowedNavigation(site, startScheme, url.scheme, url.host)
+
+    internal fun allowedNavigation(site: String, startScheme: String, urlScheme: String?, urlHost: String?): Boolean {
+        val host = urlHost?.lowercase() ?: return false
+        val scheme = urlScheme?.lowercase() ?: return false
+        if (scheme != "https" && !(scheme == "http" && startScheme == "http" && isOnion(host))) return false
         return host == CHALLENGE_HOST || SecureCookieJar.siteOf(host) == site
     }
 
@@ -85,8 +87,9 @@ object Challenge {
     /**
      * The cookie [name] that a browser session holds for [url] of [site], as the app keeps it: a
      * clearance for the whole site, whose other hosts check it too, anything else on the host of
-     * the address it was found at. Secure, as the pages it comes from are, so that it never goes
-     * out unencrypted. A clearance counts only [httpOnly], as Cloudflare sets it: one a page's
+     * the address it was found at. Secure when the page was, so that it never goes out
+     * unencrypted; an onion served over http, which Tor encrypts, is sent back what it set, as a
+     * browser would send it. A clearance counts only [httpOnly], as Cloudflare sets it: one a page's
      * script could reach is one it may have written, and kept it would be sent as a pass, under
      * the browser's name, for thirty days.
      */
@@ -96,7 +99,7 @@ object Challenge {
         Cookie.Builder().name(name).value(value).path("/").expiresAt(expires)
             .apply {
                 if (httpOnly) httpOnly()
-                secure()
+                if (url.isHttps) secure()
                 if (name == CLEARANCE_COOKIE) domain(site) else hostOnlyDomain(url.host.lowercase())
             }
             .build()

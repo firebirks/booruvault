@@ -51,6 +51,7 @@ import io.github.firebirks.booruvault.net.SecureCookieJar
 import io.github.firebirks.booruvault.net.TorUnverifiedException
 import io.github.firebirks.booruvault.net.OnionWithoutTorException
 import io.github.firebirks.booruvault.net.PlainHttpException
+import io.github.firebirks.booruvault.net.isOnionHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -134,7 +135,7 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
     LaunchedEffect(Unit) {
         val asked = Uri.parse(request.url)
         // The engine would open one: the refusal is the app's own.
-        if (!asked.scheme.equals("https", ignoreCase = true)) {
+        if (!asked.scheme.equals("https", ignoreCase = true) && !isOnionHttp(request.url)) {
             route = Result.failure(PlainHttpException())
             return@LaunchedEffect
         }

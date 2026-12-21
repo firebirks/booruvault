@@ -8,6 +8,7 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ### Changed
 - Plain `http://` sites are refused, and the app says why, when a source is added or changed and when a page is opened from its address. Such a source could be added, and then never loaded on Android 9 and later, which refuse unencrypted connections, with only a network error to show for it. A source kept from before says the reason too, and on Android 8, where it did load, it no longer does: change its address to `https://` if the site has one.
+- An `.onion` site may have an `http://` address, as many do: only Tor reaches it, and encrypts what passes up to the site itself. Android 9 and later used to refuse those as well.
 
 ### Fixed
 - A backup no longer leaves out, without saying so, what the phone could not read. A file that could not be opened was taken for one deleted meanwhile, and a vault folder that could not be listed for an empty one, and the backup still said it had succeeded. It now stops and says it failed.

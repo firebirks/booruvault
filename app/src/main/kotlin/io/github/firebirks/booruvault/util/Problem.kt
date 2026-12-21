@@ -17,7 +17,7 @@ data class Problem(val code: Code, val detail: String? = null) {
         TOR_DNS_BLOCKED,
         /** An onion address asked for with Tor off: only Tor knows the way to it. */
         ONION_NEEDS_TOR,
-        /** An http address, which nothing encrypts: the app opens https ones alone. */
+        /** An http address, which nothing encrypts: the app opens none but an onion's. */
         PLAIN_HTTP,
         TOR_UNVERIFIED,
         CHALLENGE,

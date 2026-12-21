@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.net
 
 import io.github.firebirks.booruvault.util.HasProblem
 import io.github.firebirks.booruvault.util.Problem
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
 /**
@@ -17,12 +18,18 @@ internal fun withScheme(url: String): String {
 }
 
 /**
- * Whether [address], as [withScheme] gives it, is a plain http one. The app opens none, and says
- * why where one is typed: nothing that passes is encrypted, a login or a key included. The
- * manifest has the system refuse such a connection too, wherever its address comes from, a
- * redirect or a site's own link to a file among them.
+ * Whether [address], as [withScheme] gives it, is a plain http one that is not an onion's. The app
+ * opens none, and says why where one is typed: nothing that passes is encrypted, a login or a key
+ * included. The network security config has the system refuse such a connection too, wherever its
+ * address comes from, a redirect or a site's own link to a file among them.
  */
-internal fun isPlainHttp(address: String): Boolean = address.startsWith("http://")
+internal fun isPlainHttp(address: String): Boolean = address.startsWith("http://") && !isOnionHttp(address)
+
+/**
+ * Whether [address] is the http address of an onion site. Those the app opens: only Tor reaches
+ * one, and encrypts what passes up to the site itself.
+ */
+internal fun isOnionHttp(address: String): Boolean = address.toHttpUrlOrNull()?.let { !it.isHttps && isOnion(it.host) } == true
 
 /** A plain http address kept from a version that took it, which no browser of the app opens. */
 class PlainHttpException : IOException("plain http"), HasProblem {

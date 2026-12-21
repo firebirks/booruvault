@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No unencrypted connection, on Android 8 either, whose default would allow it. Onion addresses
+     alone may be plain http: Tor encrypts what passes up to the site itself, and with Tor off the
+     app looks none up. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">onion</domain>
+    </domain-config>
+</network-security-config>
