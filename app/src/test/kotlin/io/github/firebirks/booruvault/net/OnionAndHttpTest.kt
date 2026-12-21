@@ -8,11 +8,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.IOException
+import java.net.UnknownServiceException
 
 /**
  * With Tor off an onion address leads nowhere, and the network's resolver must not be asked for
- * one: it would learn which hidden service the phone was after. And a board served over plain
- * http gets back the cookies the built-in browser brought from it.
+ * one: it would learn which hidden service the phone was after. And no address is opened over
+ * plain http, nor is a cookie ever sent over it.
  */
 class OnionAndHttpTest {
     init {
@@ -49,13 +51,24 @@ class OnionAndHttpTest {
     }
 
     @Test
-    fun `a cookie from a page served over http goes back to it`() {
-        val url = "http://booru.example.org/index.php".toHttpUrl()
-        val cookie = Challenge.browserCookie("session", "login", url, "example.org", System.currentTimeMillis() + 60_000, httpOnly = false)!!
-        assertFalse(cookie.secure)
-        assertTrue(cookie.matches(url))
-        assertTrue(cookie.hostOnly)
-        assertFalse("bound to its host", cookie.matches("http://img.example.org/a.jpg".toHttpUrl()))
+    fun `an address typed without encryption is told from one with it, however it is typed`() {
+        for (typed in listOf("http://booru.example.org", " HTTP://booru.example.org/", "https://http://booru.example.org", "http://abc.onion/{tags}")) {
+            assertTrue(typed, isPlainHttp(withScheme(typed)))
+        }
+        for (typed in listOf("https://booru.example.org", "booru.example.org", "HTTPS://http.example.org", "http", "")) {
+            assertFalse(typed, isPlainHttp(withScheme(typed)))
+        }
+        assertEquals("https://booru.example.org", withScheme("https://HTTPS://booru.example.org"))
+    }
+
+    @Test
+    fun `a connection the system refuses for want of encryption says so`() {
+        // As the client puts it, from a source kept from before, a redirect or a file's address.
+        val refused = UnknownServiceException("CLEARTEXT communication to booru.example.org not permitted by network security policy")
+        assertEquals(Problem.Code.PLAIN_HTTP, refused.toProblem().code)
+        assertEquals(Problem.Code.PLAIN_HTTP, IOException("the request failed", refused).toProblem().code)
+        assertEquals(Problem.Code.NETWORK, UnknownServiceException("Unable to find acceptable protocols").toProblem().code)
+        assertEquals(Problem.Code.PLAIN_HTTP, PlainHttpException().toProblem().code)
     }
 
     @Test

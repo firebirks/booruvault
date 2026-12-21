@@ -5,6 +5,8 @@ import io.github.firebirks.booruvault.ui.common.text
 import io.github.firebirks.booruvault.ui.common.labelRes
 import io.github.firebirks.booruvault.ui.common.UiText
 import io.github.firebirks.booruvault.R
+import io.github.firebirks.booruvault.net.isPlainHttp
+import io.github.firebirks.booruvault.net.withScheme
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -171,18 +173,6 @@ private fun credentialLabels(engine: BooruEngine): Triple<Int, Int, Int>? = when
     BooruEngine.GELBOORU_HTML, BooruEngine.SHIMMIE, BooruEngine.HTML_GENERIC -> null
 }
 
-/**
- * [url] as typed, with https in front when no scheme was, and the scheme in lower case. A
- * scheme typed twice, as a paste over the field's own https:// gives, is taken once.
- */
-private fun withScheme(url: String): String {
-    val trimmed = url.trim().replace(Regex("^(https?://)+(?=https?://)", RegexOption.IGNORE_CASE), "")
-    if (trimmed.isEmpty()) return trimmed
-    if (!trimmed.contains("://")) return "https://$trimmed"
-    val scheme = trimmed.substringBefore("://")
-    return scheme.lowercase() + trimmed.substring(scheme.length)
-}
-
 private fun addressHint(engine: BooruEngine): Int = when (engine) {
     BooruEngine.GELBOORU_HTML -> R.string.source_hint_gelbooru_html
     BooruEngine.SHIMMIE -> R.string.source_hint_shimmie
@@ -219,8 +209,9 @@ fun SourceEditor(id: String?, onDone: () -> Unit) {
     val address = withScheme(url)
     // What the client will parse, with the page template's placeholders filled in for the check.
     val addressValid = address.replace("{tags}", "x").replace("{page}", "1").toHttpUrlOrNull() != null
+    val plainHttp = isPlainHttp(address)
     val addressWrong = url.isNotBlank() && url.trim() != "https://" && !addressValid
-    val valid = name.isNotBlank() && addressValid
+    val valid = name.isNotBlank() && addressValid && !plainHttp
 
     fun key(): String = when {
         engine != BooruEngine.MOEBOORU -> apiKey.trim()
@@ -293,8 +284,18 @@ fun SourceEditor(id: String?, onDone: () -> Unit) {
             )
             OutlinedTextField(
                 url, { url = it }, label = { Text(stringResource(R.string.source_address)) }, singleLine = true,
-                isError = addressWrong,
-                supportingText = { Text(stringResource(if (addressWrong) R.string.source_address_invalid else addressHint(engine))) },
+                isError = plainHttp || addressWrong,
+                supportingText = {
+                    Text(
+                        stringResource(
+                            when {
+                                plainHttp -> R.string.problem_plain_http
+                                addressWrong -> R.string.source_address_invalid
+                                else -> addressHint(engine)
+                            },
+                        ),
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )

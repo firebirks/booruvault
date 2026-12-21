@@ -50,6 +50,7 @@ import io.github.firebirks.booruvault.net.Route
 import io.github.firebirks.booruvault.net.SecureCookieJar
 import io.github.firebirks.booruvault.net.TorUnverifiedException
 import io.github.firebirks.booruvault.net.OnionWithoutTorException
+import io.github.firebirks.booruvault.net.PlainHttpException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -131,7 +132,13 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
     // Null while the proxy is being set; a message if the browser must not open at all.
     var route by remember { mutableStateOf<Result<Route>?>(null) }
     LaunchedEffect(Unit) {
-        val applied = gecko.applyRoute(container.tor, Uri.parse(request.url).host)
+        val asked = Uri.parse(request.url)
+        // The engine would open one: the refusal is the app's own.
+        if (!asked.scheme.equals("https", ignoreCase = true)) {
+            route = Result.failure(PlainHttpException())
+            return@LaunchedEffect
+        }
+        val applied = gecko.applyRoute(container.tor, asked.host)
         // The hidden browser reads pages without their images, and gives way to this one.
         gecko.loadImages(true)
         route = applied
@@ -438,6 +445,7 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
                             when (failure) {
                                 is TorUnverifiedException -> R.string.browser_tor_unverified
                                 is OnionWithoutTorException -> R.string.problem_onion_needs_tor
+                                is PlainHttpException -> R.string.problem_plain_http
                                 // The engine could not be routed, or does not hold its preferences.
                                 else -> R.string.browser_engine_refused
                             },

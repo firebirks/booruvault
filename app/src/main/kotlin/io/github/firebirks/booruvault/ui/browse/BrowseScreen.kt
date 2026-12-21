@@ -9,6 +9,8 @@ import io.github.firebirks.booruvault.ui.vault.CollectionDialog
 import androidx.compose.ui.platform.LocalResources
 import io.github.firebirks.booruvault.ui.common.problemText
 import io.github.firebirks.booruvault.R
+import io.github.firebirks.booruvault.net.isPlainHttp
+import io.github.firebirks.booruvault.net.withScheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -405,6 +407,7 @@ fun BrowseScreen(onOpenPost: (Int) -> Unit, onNeedVault: () -> Unit, onOpenConte
 
     if (showWebPage) {
         var address by remember { mutableStateOf("") }
+        val plainHttp = isPlainHttp(withScheme(address))
         AlertDialog(
             onDismissRequest = { showWebPage = false },
             icon = { Icon(Icons.Outlined.Language, null) },
@@ -417,12 +420,14 @@ fun BrowseScreen(onOpenPost: (Int) -> Unit, onNeedVault: () -> Unit, onOpenConte
                         onValueChange = { address = it },
                         label = { Text(stringResource(R.string.browse_address)) },
                         singleLine = true,
+                        isError = plainHttp,
+                        supportingText = if (plainHttp) ({ Text(stringResource(R.string.problem_plain_http)) }) else null,
                         keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrectEnabled = false),
                     )
                 }
             },
             confirmButton = {
-                TextButton(enabled = address.isNotBlank(), onClick = {
+                TextButton(enabled = address.isNotBlank() && !plainHttp, onClick = {
                     showWebPage = false
                     vm.openWebPage(address)
                 }) { Text(stringResource(R.string.action_open)) }

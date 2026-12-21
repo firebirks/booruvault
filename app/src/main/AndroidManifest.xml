@@ -21,7 +21,8 @@
     </queries>
 
     <!-- No system backup or device transfer: the vault leaves the phone only as the backup the
-         user makes from the settings, to a place of their choosing. -->
+         user makes from the settings, to a place of their choosing. And no unencrypted
+         connection: refused from Android 9 on by default, and on Android 8 as this says. -->
     <application
         android:name=".BooruVaultApp"
         android:allowBackup="false"
@@ -31,6 +32,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
+        android:usesCleartextTraffic="false"
         android:theme="@style/Theme.BooruVault">
 
         <!-- The app has no WebView: its browsers run on GeckoView. It asks the system's WebView

@@ -85,10 +85,10 @@ object Challenge {
     /**
      * The cookie [name] that a browser session holds for [url] of [site], as the app keeps it: a
      * clearance for the whole site, whose other hosts check it too, anything else on the host of
-     * the address it was found at. Secure when the page was, so that a board served over plain
-     * http is sent back what it set, as a browser would send it. A clearance counts only
-     * [httpOnly], as Cloudflare sets it: one a page's script could reach is one it may have
-     * written, and kept it would be sent as a pass, under the browser's name, for thirty days.
+     * the address it was found at. Secure, as the pages it comes from are, so that it never goes
+     * out unencrypted. A clearance counts only [httpOnly], as Cloudflare sets it: one a page's
+     * script could reach is one it may have written, and kept it would be sent as a pass, under
+     * the browser's name, for thirty days.
      */
     internal fun browserCookie(name: String, value: String, url: HttpUrl, site: String, expires: Long, httpOnly: Boolean): Cookie? = runCatching {
         if (!sendable(name, value)) return null
@@ -96,7 +96,7 @@ object Challenge {
         Cookie.Builder().name(name).value(value).path("/").expiresAt(expires)
             .apply {
                 if (httpOnly) httpOnly()
-                if (url.isHttps) secure()
+                secure()
                 if (name == CLEARANCE_COOKIE) domain(site) else hostOnlyDomain(url.host.lowercase())
             }
             .build()

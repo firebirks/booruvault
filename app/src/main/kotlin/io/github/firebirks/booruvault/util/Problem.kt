@@ -17,6 +17,8 @@ data class Problem(val code: Code, val detail: String? = null) {
         TOR_DNS_BLOCKED,
         /** An onion address asked for with Tor off: only Tor knows the way to it. */
         ONION_NEEDS_TOR,
+        /** An http address, which nothing encrypts: the app opens https ones alone. */
+        PLAIN_HTTP,
         TOR_UNVERIFIED,
         CHALLENGE,
         CHALLENGE_PASS_REFUSED,
@@ -84,6 +86,8 @@ fun Throwable.toProblem(): Problem {
     val known = chain.mapNotNull { (it as? HasProblem)?.problem }
     known.firstOrNull { it.code != Problem.Code.NETWORK }?.let { return it }
     if (chain.any { it is java.net.SocketTimeoutException }) return Problem(Problem.Code.TIMEOUT)
+    // The client's word for a connection the system lets no app make unencrypted.
+    if (chain.any { it is java.net.UnknownServiceException && it.message.orEmpty().startsWith("CLEARTEXT") }) return Problem(Problem.Code.PLAIN_HTTP)
     known.firstOrNull()?.let { return it }
     val detail = message ?: javaClass.simpleName
     return Problem(if (this is java.io.IOException) Problem.Code.NETWORK else Problem.Code.UNKNOWN, detail)

@@ -3,6 +3,8 @@ package io.github.firebirks.booruvault.ui.browse
 import io.github.firebirks.booruvault.util.blockedByTor
 import io.github.firebirks.booruvault.util.toProblem
 import io.github.firebirks.booruvault.util.Problem
+import io.github.firebirks.booruvault.net.isPlainHttp
+import io.github.firebirks.booruvault.net.withScheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -471,7 +473,8 @@ class BrowseViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Shows the images of any page, as a source of the moment that is not saved. */
     fun openWebPage(address: String) {
-        val url = address.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        val url = withScheme(address)
+        if (isPlainHttp(url)) return
         val host = url.substringAfter("://").substringBefore('/').removePrefix("www.")
         val source = BooruSource(WEB_PAGE_SOURCE, host, BooruEngine.HTML_GENERIC, url)
         input = TextFieldValue("")
