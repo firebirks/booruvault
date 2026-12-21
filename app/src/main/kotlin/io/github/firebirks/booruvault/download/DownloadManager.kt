@@ -392,26 +392,39 @@ class DownloadManager(
     }
 
 
-    /** Queues posts not already queued or downloaded. Returns how many were added. */
+    /**
+     * Queues the posts not already queued or downloaded, and returns how many were added. A row
+     * that is over says nothing of the vault: a post since deleted from it, or once hidden by a
+     * filter, is queued again, and its new row takes the old one's place, and its preview.
+     */
     fun enqueue(posts: List<Post>, source: BooruSource): Int = enqueue(posts, source, emptyMap())
 
     /** [previewIds]: post id → the id its row had before a lock, whose preview is still kept. */
     private fun enqueue(posts: List<Post>, source: BooruSource, previewIds: Map<Long, String>): Int {
         val added = ArrayList<DownloadTask>()
+        val replaced = ArrayList<DownloadTask>()
         synchronized(liveLock) {
             if (!live) return 0
             _tasks.update { current ->
                 added.clear()
-                val taken = current.filter { it.status != DownloadStatus.FAILED && it.status != DownloadStatus.CANCELLED }
-                    .mapTo(HashSet()) { it.source.id to it.post.id }
-                posts.filter { (source.id to it.id) !in taken }.distinctBy { it.id }.forEach {
-                    val task = DownloadTask(keys.incrementAndGet(), it, source)
-                    added += previewIds[it.id]?.let { id -> task.copy(previewId = id) } ?: task
+                replaced.clear()
+                val rows = current.filter { it.source.id == source.id }.groupBy { it.post.id }
+                posts.distinctBy { it.id }.forEach { post ->
+                    val own = rows[post.id].orEmpty()
+                    // Behind a lock the vault cannot be asked, nor anything deleted from it: the row stands.
+                    val saved = own.any { !it.retriable } && (!store.unlocked || inVault(post, source))
+                    if (own.any { it.active } || saved) return@forEach
+                    val task = DownloadTask(keys.incrementAndGet(), post, source)
+                    added += (previewIds[post.id] ?: own.lastOrNull()?.previewId)?.let { task.copy(previewId = it) } ?: task
+                    replaced += own
                 }
-                current + added
+                val gone = replaced.mapTo(HashSet()) { it.key }
+                current.filterNot { it.key in gone } + added
             }
             added.forEach(::launch)
         }
+        val kept = added.mapTo(HashSet()) { it.previewId }
+        dropPreviews(replaced.filter { it.previewId !in kept })
         if (added.isNotEmpty()) startService()
         return added.size
     }
@@ -593,6 +606,9 @@ class DownloadManager(
         }
     }
 
+    private fun inVault(post: Post, source: BooruSource): Boolean =
+        store.containsPost(source.id, post.id) || post.md5?.let(store::containsMd5) == true
+
     private fun set(key: Long, transform: (DownloadTask) -> DownloadTask) {
         _tasks.update { list -> list.map { if (it.key == key) transform(it) else it } }
     }
@@ -626,7 +642,7 @@ class DownloadManager(
         val task = _tasks.value.firstOrNull { it.key == key } ?: return
         if (task.status != DownloadStatus.QUEUED) return
         var post = task.post
-        if (store.containsPost(task.source.id, post.id) || post.md5?.let(store::containsMd5) == true) {
+        if (inVault(post, task.source)) {
             set(key) { it.copy(status = DownloadStatus.SKIPPED, problem = Problem(Problem.Code.ALREADY_IN_VAULT)) }
             return
         }

@@ -18,11 +18,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -116,6 +118,12 @@ class VaultStore(
     /** Newest first. Empty while locked. */
     val items: StateFlow<List<VaultItem>> = _items.asStateFlow()
 
+    /** Items committed and not in [items] yet, which takes in those of a burst together. Empty while locked. */
+    private val arriving = MutableStateFlow<List<VaultItem>>(emptyList())
+
+    /** What the vault holds this moment: [items], and what was committed since they were last brought up to date. */
+    val held: Flow<List<VaultItem>> = combine(_items, arriving) { listed, coming -> listed + coming }
+
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
@@ -172,6 +180,7 @@ class VaultStore(
                         loadedKeys = null
                         loaded.value = false
                         _items.value = emptyList()
+                        arriving.value = emptyList()
                     }
                 }
             }
@@ -224,10 +233,12 @@ class VaultStore(
         return id
     }
 
-    fun containsPost(sourceId: String, postId: Long): Boolean =
-        _items.value.any { it.postId == postId && it.sourceId == sourceId }
+    fun containsPost(sourceId: String, postId: Long): Boolean = holds { it.postId == postId && it.sourceId == sourceId }
 
-    fun containsMd5(md5: String): Boolean = _items.value.any { it.md5.equals(md5, ignoreCase = true) }
+    fun containsMd5(md5: String): Boolean = holds { it.md5.equals(md5, ignoreCase = true) }
+
+    // What arrives is looked at first: listed meanwhile, it is found among the items.
+    private fun holds(item: (VaultItem) -> Boolean): Boolean = arriving.value.any(item) || _items.value.any(item)
 
     /** Whether what the vault holds can be read; a locked one can only be added to. */
     val unlocked: Boolean get() = manager.keys != null
@@ -287,6 +298,11 @@ class VaultStore(
             }
             if (!tmp.moveOver(File(metaDir, item.id))) throw IOException("cannot store metadata")
         } ?: throw VaultMissingException()
+        if (unlocked) {
+            arriving.update { it + item }
+            // A lock that came in between has emptied it already.
+            if (!unlocked) arriving.value = emptyList()
+        }
         reconcileRequests.trySend(Unit)
     }
 
@@ -307,6 +323,7 @@ class VaultStore(
             ids.forEach { FileLocks.delete(File(metaDir, it)) }
             ids.forEach { discard(it) }
             _items.value = _items.value.filterNot { it.id in ids }
+            arriving.update { list -> list.filterNot { it.id in ids } }
             indexChanged()
         }
     }
@@ -382,10 +399,13 @@ class VaultStore(
             md5?.let(seenMd5::add)
             accepted += item
         }
-        if (!forceSave && accepted.isEmpty() && kept.size == current.size) return
         // Read with keys a lock or a key swap took meanwhile: what did not read says nothing.
         if (manager.keys !== keys) return
-        _items.value = (kept + accepted).sortedByDescending { it.addedAt }
+        val changed = accepted.isNotEmpty() || kept.size != current.size
+        if (changed) _items.value = (kept + accepted).sortedByDescending { it.addedAt }
+        // Listed now, or given up for a copy already there or for not reading.
+        arriving.update { list -> list.filterNot { it.id in onDisk } }
+        if (!changed && !forceSave) return
         indexChanged()
         if (atOnce) flushIndex()
     }

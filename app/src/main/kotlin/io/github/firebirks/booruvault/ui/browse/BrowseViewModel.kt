@@ -21,7 +21,8 @@ import io.github.firebirks.booruvault.booru.Post
 import io.github.firebirks.booruvault.booru.Rating
 import io.github.firebirks.booruvault.booru.TagSuggestion
 import io.github.firebirks.booruvault.booru.autocompleteToken
-import io.github.firebirks.booruvault.download.DownloadStatus
+import io.github.firebirks.booruvault.download.DownloadTask
+import io.github.firebirks.booruvault.vault.VaultItem
 import io.github.firebirks.booruvault.settings.allows
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -76,6 +77,23 @@ private class LeftGrid(val state: BrowseState, val page: Int, val seen: Set<Long
 /** Where a post stands with respect to the vault. */
 enum class SaveState { NONE, QUEUED, SAVED }
 
+/**
+ * Where each post stands, by "sourceId/postId", given what the vault [held] and the rows of the
+ * queue. The vault alone says what is saved: a row that is over may tell of an item deleted since.
+ * One skipped for a copy saved from another site is found by its file.
+ */
+internal fun saveStatesOf(held: List<VaultItem>, tasks: List<DownloadTask>): Map<String, SaveState> = buildMap {
+    val files = held.mapNotNullTo(HashSet()) { it.md5?.lowercase() }
+    tasks.forEach { task ->
+        when {
+            task.active -> SaveState.QUEUED
+            task.post.md5?.lowercase() in files -> SaveState.SAVED
+            else -> null
+        }?.let { put("${task.source.id}/${task.post.id}", it) }
+    }
+    held.forEach { item -> if (item.sourceId != null && item.postId != null) put("${item.sourceId}/${item.postId}", SaveState.SAVED) }
+}
+
 /** A tag offered under the search field: starred by the user, or among the source's most searched. */
 data class ShelfTag(val name: String, val favourite: Boolean)
 
@@ -120,22 +138,9 @@ class BrowseViewModel(private val c: AppContainer) : ViewModel() {
         favourites.map { ShelfTag(it, favourite = true) } + used.map { ShelfTag(it, favourite = false) }
     }.stateIn(viewModelScope, whileShown(), emptyList())
 
-    /** "sourceId/postId" → whether it is in the vault or on its way there. */
-    val saveStates: StateFlow<Map<String, SaveState>> = combine(c.vaultStore.items, c.downloads.tasks) { items, tasks ->
-        buildMap {
-            tasks.forEach { task ->
-                val state = when (task.status) {
-                    DownloadStatus.QUEUED, DownloadStatus.RUNNING -> SaveState.QUEUED
-                    DownloadStatus.DONE -> SaveState.SAVED
-                    // Skipped as already in the vault; one the filters turned away is not there.
-                    DownloadStatus.SKIPPED -> if (task.problem?.code == Problem.Code.FILTERED) null else SaveState.SAVED
-                    else -> null
-                }
-                if (state != null) put("${task.source.id}/${task.post.id}", state)
-            }
-            items.forEach { item -> if (item.sourceId != null && item.postId != null) put("${item.sourceId}/${item.postId}", SaveState.SAVED) }
-        }
-    }.stateIn(viewModelScope, whileShown(), emptyMap())
+    /** Whether each post, by "sourceId/postId", is in the vault or on its way there: see [saveStatesOf]. */
+    val saveStates: StateFlow<Map<String, SaveState>> = combine(c.vaultStore.held, c.downloads.tasks, ::saveStatesOf)
+        .stateIn(viewModelScope, whileShown(), emptyMap())
 
     /** A web page opened on the spot: browsed like a source, never saved among the sources. */
     private val webPage = MutableStateFlow<BooruSource?>(null)

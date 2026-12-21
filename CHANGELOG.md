@@ -17,6 +17,7 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 - Settings, sources and API keys that could not be read for want of an old key, one the phone failed to read at that unlock, no longer stay at their first values for good: they were set aside as damaged and nothing ever read them again. They come back at the first unlock that reads the key, unless something was set meanwhile. So do the built-in browser's cookies and the download queue. Clearing the cookies deletes a copy set aside too.
 - An import or an export goes on when its screen closes, and what came of it waits until the vault's screen has shown it. Both were tied to that screen: a lock in the background ended them without a word, and one that ended with another tab open lost its message, the one about originals not deleted included. They still stop at a lock, and now say how many files were done and how many were not.
 - A web page served at a file's address, an error or a login page for one, is no longer saved in the vault as that file: the download fails as a bad answer. On plain web pages, a link to a wiki's page about a file, such as `/wiki/File:Photo.jpg`, is no longer taken for the file.
+- A post deleted from the vault can be downloaded again while its earlier download is still listed, and no longer shows as saved. So can one a content filter turned away, once the filter is lifted. The new download takes the old one's place in the list.
 
 ## [0.8.1] - 2026-12-16
 
