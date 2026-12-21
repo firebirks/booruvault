@@ -110,6 +110,7 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
                     write(item, target.uri)
                     done++
                 } catch (e: Exception) {
+                    // One that never opened is there all the same, empty.
                     target.delete()
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     if (firstProblem == null) firstProblem = e.writeProblem(item.fileName)
@@ -119,16 +120,31 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
             ExportResult(done, items.size, folder.name, firstProblem)
         }
 
-    suspend fun exportTo(item: VaultItem, target: Uri) = withContext(Dispatchers.IO) { write(item, target) }
-
-    private fun write(item: VaultItem, target: Uri) {
-        val out = resolver.openOutputStream(target, "wt") ?: throw IOException("cannot write $target")
-        out.use { stream -> store.openMedia(item.id).use { copyWiping(it.inputStream(), stream) } }
+    /** Writes a decrypted copy of [item] into the document the user picked; what stops it is thrown as a [ProblemException]. */
+    suspend fun exportTo(item: VaultItem, target: Uri) = withContext(Dispatchers.IO) {
+        try {
+            write(item, target)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            throw ProblemException(e.writeProblem(item.fileName), e)
+        }
     }
 
-    /** What stopped a file from being written out: the storage's own word, or the problem met. */
-    private fun Throwable.writeProblem(name: String): Problem =
-        if (this is HasProblem) problem else Problem(Problem.Code.STORAGE_WRITE, message?.takeIf { it.isNotBlank() } ?: name)
+    private fun write(item: VaultItem, target: Uri) {
+        // The item first: opening the document empties it, which one that does not open must not cost.
+        store.openMedia(item.id).use { media ->
+            writeCopy(
+                open = { resolver.openOutputStream(target, "wt") ?: throw IOException("cannot write $target") },
+                discard = { discard(target) },
+            ) { copyWiping(media.inputStream(), it) }
+        }
+    }
+
+    /** Deletes [target], or empties it where its provider does not delete: nothing of the copy stays in clear. */
+    private fun discard(target: Uri) {
+        val deleted = runCatching { DocumentsContract.deleteDocument(resolver, target) }.getOrDefault(false)
+        if (!deleted) runCatching { resolver.openOutputStream(target, "wt")?.close() }
+    }
 
     private fun describe(uri: Uri): Pair<String, Long?> {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -141,6 +157,25 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
         return (uri.lastPathSegment ?: "file") to null
     }
 }
+
+/**
+ * Writes a decrypted copy, with [copy], into what [open] opens. One that fails halfway, or as it is
+ * closed, is not left where the user chose to save it, cut short and in clear: [discard] takes it
+ * away. What [open] does not open was not written to, and is left alone.
+ */
+internal fun writeCopy(open: () -> OutputStream, discard: () -> Unit, copy: (OutputStream) -> Unit) {
+    val out = open()
+    try {
+        out.use(copy)
+    } catch (e: Throwable) {
+        discard()
+        throw e
+    }
+}
+
+/** What stopped a file from being written out: the storage's own word, or the problem met. */
+internal fun Throwable.writeProblem(name: String): Problem =
+    if (this is HasProblem) problem else Problem(Problem.Code.STORAGE_WRITE, message?.takeIf { it.isNotBlank() } ?: name)
 
 /** Like copyTo, but the plaintext passing through the buffer does not outlive the copy. */
 internal fun copyWiping(input: InputStream, output: OutputStream) {
