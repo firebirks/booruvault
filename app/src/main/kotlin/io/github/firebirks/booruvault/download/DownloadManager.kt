@@ -293,9 +293,17 @@ class DownloadManager(
             if (live) return
         }
         // A read cut short by a lock or a key swap leaves the queue as it was: the state that follows restores it.
-        val read = saved.read(state.keys, { vault.keys === state.keys })
+        val current = { vault.keys === state.keys }
+        val read = saved.read(state.keys, current)
         if (read is SealedRead.Stale) return
-        val queue = (read as? SealedRead.Found)?.value ?: SavedQueue()
+        var queue = (read as? SealedRead.Found)?.value ?: SavedQueue()
+        // A queue set aside while a retired key could not be read comes back once it can, unless
+        // something was queued since.
+        if (queue == SavedQueue()) {
+            val back = saved.bringBack(state.keys, current)
+            if (back is SealedRead.Stale) return
+            if (back is SealedRead.Found) queue = back.value
+        }
         synchronized(liveLock) { live = true }
         _paused.value = 0
         val stoppedTasks = queue.tasks.filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED }

@@ -1,6 +1,7 @@
 package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.util.moveOver
+import io.github.firebirks.booruvault.vault.crypto.FileLocks
 import io.github.firebirks.booruvault.vault.crypto.Recipient
 import io.github.firebirks.booruvault.vault.crypto.SealedBlob
 import io.github.firebirks.booruvault.vault.crypto.VaultKeys
@@ -13,11 +14,14 @@ import java.io.File
  * unlocked vault. The plaintext bytes are wiped as soon as they are encoded or decoded.
  */
 class SealedJson<T>(private val file: File, private val serializer: KSerializer<T>, private val json: Json) {
+    private val setAside = File(file.path + ".corrupt")
+
     /**
      * What there is to read. A file that cannot be read, or decoded, with keys that are still the
-     * vault's own is damaged: it is set aside as `.corrupt` rather than written over on the next
-     * save, [onUnreadable] is told of it, and the result is [SealedRead.Absent], so that whoever
-     * starts afresh for want of it can say so. A failure after [isCurrent] has turned false, the
+     * vault's own is taken for damaged: it is set aside as `.corrupt` rather than written over on
+     * the next save, [onUnreadable] is told of it, and the result is [SealedRead.Absent], so that
+     * whoever starts afresh for want of it can say so. It may be sound all the same, sealed to a
+     * retired key the vault could not read for now: see [bringBack]. A failure after [isCurrent] has turned false, the
      * keys having been replaced or wiped by a lock or a key swap, says nothing about the file:
      * it is left where it is, [onUnreadable] is not called, and the result is [SealedRead.Stale].
      */
@@ -28,17 +32,42 @@ class SealedJson<T>(private val file: File, private val serializer: KSerializer<
             return failed(e, isCurrent, onUnreadable)
         }
         return try {
-            SealedRead.Found(json.decodeFromString(serializer, bytes.decodeToString()))
+            SealedRead.Found(decoded(bytes))
         } catch (e: Exception) {
             failed(e, isCurrent, onUnreadable)
-        } finally {
-            bytes.fill(0)
         }
+    }
+
+    /**
+     * What an earlier [read] set aside, if it reads now, as it does once the key it was sealed to
+     * is at hand again: the file is back in its place, over whatever was saved there since, which
+     * is for the caller to have looked at first. [SealedRead.Absent] when nothing was set aside or
+     * it still does not read, and then it stays where it is.
+     */
+    fun bringBack(keys: VaultKeys, isCurrent: () -> Boolean = { true }): SealedRead<T> = FileLocks.holdingBoth(setAside, file) {
+        try {
+            val value = SealedBlob.read(setAside, keys)?.let { SealedRead.Found(decoded(it)) }
+            if (value != null && setAside.moveOver(file)) value else SealedRead.Absent
+        } catch (e: Exception) {
+            if (isCurrent()) SealedRead.Absent else SealedRead.Stale
+        }
+    }
+
+    /** Deletes what an earlier [read] set aside: whoever clears the value means that copy too. */
+    fun dropSetAside() {
+        FileLocks.delete(setAside)
+    }
+
+    /** The value [bytes] hold, which are wiped either way. */
+    private fun decoded(bytes: ByteArray): T = try {
+        json.decodeFromString(serializer, bytes.decodeToString())
+    } finally {
+        bytes.fill(0)
     }
 
     private fun failed(cause: Exception, isCurrent: () -> Boolean, onUnreadable: (Exception) -> Unit): SealedRead<Nothing> {
         if (!isCurrent()) return SealedRead.Stale
-        file.moveOver(File(file.path + ".corrupt"))
+        file.moveOver(setAside)
         onUnreadable(cause)
         return SealedRead.Absent
     }

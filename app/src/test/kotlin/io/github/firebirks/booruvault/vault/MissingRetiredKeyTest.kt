@@ -1,5 +1,13 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.booru.BooruEngine
+import io.github.firebirks.booruvault.booru.BooruSource
+import io.github.firebirks.booruvault.net.Route
+import io.github.firebirks.booruvault.net.SecureCookieJar
+import io.github.firebirks.booruvault.net.TestPublicSuffixes
+import io.github.firebirks.booruvault.settings.AppSettings
+import io.github.firebirks.booruvault.settings.SettingsRepository
+import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.vault.crypto.EcCurve
 import io.github.firebirks.booruvault.vault.crypto.EcKeys
 import io.github.firebirks.booruvault.vault.crypto.EciesBox
@@ -22,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -168,6 +177,109 @@ class MissingRetiredKeyTest {
         all.forEach { assertEquals(it.path, SealedFormat.VERSION, SealedFormat.versionOf(it)) }
         assertTrue(header(root).retired.isEmpty())
         assertEquals(0, deleted.get())
+    }
+
+    /**
+     * A vault upgraded with [name] still sealed as [content] to its one retired pair, opened once
+     * with that pair unreadable, with [during] run on it, then locked. Returns the vault opened
+     * again, the pair at hand.
+     */
+    private suspend fun openedAfterAMissingPair(root: File, name: String, content: String, during: suspend (VaultManager) -> Unit): VaultManager {
+        val made = LegacyVaults.create(root, "pw", json, fastKdf)
+        seal(File(root, name), made.keys.recipient, content.toByteArray())
+        val listed = upgraded(root)
+        val vault = VaultManager(root, json, openingRetired = unreadable(listed.retired.single()))
+        during(vault)
+        vault.lock()
+        return VaultManager(root, json)
+    }
+
+    private val mine = AppSettings(
+        sources = listOf(BooruSource("mine", "Mine", BooruEngine.DANBOORU, "https://example.org", "me", "key")),
+        blacklist = "spoilers",
+        tagUses = mapOf("mine" to mapOf("sky" to 2)),
+    )
+
+    private suspend fun SettingsRepository.read() = withTimeout(5_000) { ready.first { it } }
+
+    @Test
+    fun settingsAPairMissingForNowSealedComeBackOnceItReads() = runBlocking {
+        val root = tmp.newFolder()
+        val again = openedAfterAMissingPair(root, "config.bin", json.encodeToString(AppSettings.serializer(), mine)) { vault ->
+            val settings = SettingsRepository(root, vault, json, scope)
+            assertTrue(vault.unlock("pw".toCharArray()))
+            settings.read()
+            assertEquals("for now the defaults", AppSettings().sources, settings.settings.value.sources)
+            assertEquals(Problem.Code.SETTINGS_UNREADABLE, withTimeout(5_000) { settings.failures.first() }.code)
+            // What the app notes on its own, as the user looks for something, is no setting.
+            settings.recordTagUses("mine", listOf("sky", "sea"))
+            assertTrue(File(root, "config.bin").exists())
+        }
+
+        val settings = SettingsRepository(root, again, json, scope)
+        assertTrue(again.unlock("pw".toCharArray()))
+        settings.read()
+
+        val merged = mine.copy(tagUses = mapOf("mine" to mapOf("sky" to 3, "sea" to 1)))
+        withTimeout(5_000) { settings.settings.first { it == merged } }
+        assertFalse(File(root, "config.bin.corrupt").exists())
+        // And they are on storage again, not only in memory.
+        again.lock()
+        withTimeout(5_000) { settings.ready.first { !it } }
+        assertTrue(again.unlock("pw".toCharArray()))
+        settings.read()
+        assertEquals(merged, settings.settings.value)
+    }
+
+    @Test
+    fun settingsMadeWhileAPairWasMissingAreNotWrittenOver() = runBlocking {
+        val root = tmp.newFolder()
+        val again = openedAfterAMissingPair(root, "config.bin", json.encodeToString(AppSettings.serializer(), mine)) { vault ->
+            val settings = SettingsRepository(root, vault, json, scope)
+            assertTrue(vault.unlock("pw".toCharArray()))
+            settings.read()
+            settings.setBlacklist("newer")
+        }
+
+        val settings = SettingsRepository(root, again, json, scope)
+        assertTrue(again.unlock("pw".toCharArray()))
+        settings.read()
+
+        assertEquals("newer", settings.settings.value.blacklist)
+        assertTrue("the older ones are kept aside still", File(root, "config.bin.corrupt").exists())
+    }
+
+    @Test
+    fun cookiesAPairMissingForNowSealedComeBackOnceItReads() = runBlocking {
+        check(TestPublicSuffixes.installed)
+        val root = tmp.newFolder()
+        val url = "https://booru.example.org/".toHttpUrl()
+        val later = System.currentTimeMillis() + 86_400_000L
+        val login = """{"name":"session","value":"login","expiresAt":$later,"domain":"booru.example.org","path":"/","secure":true,"httpOnly":true,"hostOnly":true}"""
+        val again = openedAfterAMissingPair(root, "cookies.bin", """{"direct":{"cookies":[$login]}}""") { vault ->
+            SecureCookieJar(root, vault, json, scope)
+            assertTrue(vault.unlock("pw".toCharArray()))
+            withTimeout(5_000) { while (!File(root, "cookies.bin.corrupt").exists()) delay(20) }
+        }
+
+        val jar = SecureCookieJar(root, again, json, scope)
+        assertTrue(again.unlock("pw".toCharArray()))
+        withTimeout(5_000) { while (jar.keptCookies(Route.DIRECT, url).isEmpty()) delay(20) }
+        assertEquals("login", jar.keptCookies(Route.DIRECT, url).single().value)
+        assertFalse(File(root, "cookies.bin.corrupt").exists())
+    }
+
+    @Test
+    fun cookiesClearedWhileAPairWasMissingStayCleared() = runBlocking {
+        check(TestPublicSuffixes.installed)
+        val root = tmp.newFolder()
+        openedAfterAMissingPair(root, "cookies.bin", """{"direct":{"cookies":[]}}""") { vault ->
+            val jar = SecureCookieJar(root, vault, json, scope)
+            assertTrue(vault.unlock("pw".toCharArray()))
+            withTimeout(5_000) { while (!File(root, "cookies.bin.corrupt").exists()) delay(20) }
+            jar.clear()
+        }
+        assertFalse(File(root, "cookies.bin.corrupt").exists())
     }
 
     @Test

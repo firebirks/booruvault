@@ -14,6 +14,7 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 - A vault whose folder cannot be listed for a moment no longer shows as empty, nor is the empty list saved over the good one. A `vault.json` that cannot be looked at no longer passes for a vault that is not there.
 - An export of a single file that fails halfway no longer leaves the part already written, unencrypted, where it was being saved: it is deleted, or emptied where it cannot be. The message names the storage rather than the network.
 - Creating a vault on a phone short of memory says so rather than closing the app.
+- Settings, sources and API keys that could not be read for want of an old key, one the phone failed to read at that unlock, no longer stay at their first values for good: they were set aside as damaged and nothing ever read them again. They come back at the first unlock that reads the key, unless something was set meanwhile. So do the built-in browser's cookies and the download queue. Clearing the cookies deletes a copy set aside too.
 
 ## [0.8.1] - 2026-12-16
 

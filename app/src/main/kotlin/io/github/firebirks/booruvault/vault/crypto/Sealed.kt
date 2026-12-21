@@ -700,12 +700,21 @@ object SealedBlob {
  * saves and deletions, and [io.github.firebirks.booruvault.vault.VaultRekeyer], whose copy must
  * not land over a file replaced or deleted after it last looked. Striped, so the paths of a
  * large vault do not each keep a lock of their own; two files that share one wait for each other
- * a moment. No one holds two at once.
+ * a moment. No one holds two at once, but through [holdingBoth], which takes them in one order.
  */
 object FileLocks {
     private val stripes = Array(64) { Any() }
 
-    fun of(file: File): Any = stripes[Math.floorMod(file.absolutePath.hashCode(), stripes.size)]
+    fun of(file: File): Any = stripes[stripeOf(file)]
+
+    /** Runs [action] under the locks of [one] and [other], for a file that takes the other's place. */
+    fun <T> holdingBoth(one: File, other: File, action: () -> T): T {
+        val a = stripeOf(one)
+        val b = stripeOf(other)
+        return synchronized(stripes[minOf(a, b)]) { synchronized(stripes[maxOf(a, b)]) { action() } }
+    }
+
+    private fun stripeOf(file: File): Int = Math.floorMod(file.absolutePath.hashCode(), stripes.size)
 
     /** Deletes [file] under its lock. */
     fun delete(file: File): Boolean = synchronized(of(file)) { file.delete() }

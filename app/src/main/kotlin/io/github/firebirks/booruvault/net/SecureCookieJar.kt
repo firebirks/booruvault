@@ -43,7 +43,10 @@ private data class CookieState(
     val userAgents: Map<String, String> = emptyMap(),
     val direct: RouteCookies? = null,
     val tor: RouteCookies? = null,
-)
+) {
+    val holdsNothing: Boolean
+        get() = cookies.isEmpty() && direct?.cookies.isNullOrEmpty() && tor?.cookies.isNullOrEmpty()
+}
 
 /**
  * Site cookies and anti-bot clearances.
@@ -114,10 +117,18 @@ class SecureCookieJar(
                         // upgrade, retired pairs dropped. What the jars hold is the session's, newer
                         // than the file, which a save brings up to date under the new key.
                         if (swapped && synchronized(lock) { loaded }) return@collect
-                        val read = store.read(state.keys, { vault.keys === state.keys })
+                        val current = { vault.keys === state.keys }
+                        val read = store.read(state.keys, current)
                         // Cut short by a lock or a key swap: the state that follows is read in its turn.
                         if (read is SealedRead.Stale) return@collect
-                        val stored = (read as? SealedRead.Found)?.value
+                        var stored = (read as? SealedRead.Found)?.value
+                        // Cookies set aside while a retired key could not be read come back once it
+                        // can, unless others were brought from the browser since.
+                        if (stored == null || stored.holdsNothing) {
+                            val back = store.bringBack(state.keys, current)
+                            if (back is SealedRead.Stale) return@collect
+                            if (back is SealedRead.Found) stored = back.value
+                        }
                         val legacy = stored != null && stored.direct == null && stored.tor == null &&
                             (stored.cookies.isNotEmpty() || stored.userAgents.isNotEmpty())
                         synchronized(lock) {
@@ -304,6 +315,7 @@ class SecureCookieJar(
         synchronized(lock) {
             jars.values.forEach { it.clear() }
         }
+        store.dropSetAside()
         saves.trySend(Unit)
     }
 

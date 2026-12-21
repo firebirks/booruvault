@@ -92,6 +92,36 @@ class SealedJsonTest {
     }
 
     @Test
+    fun aFileSetAsideComesBackOnceItsKeyIsAtHand() {
+        val file = File(tmp.root, "settings.bin")
+        val setAside = File(tmp.root, "settings.bin.corrupt")
+        val store = SealedJson(file, String.serializer(), Json)
+        store.write(keys.recipient, "value")
+        val sealed = file.readBytes()
+        // Sound, but sealed to a key the vault could not read then.
+        assertSame(SealedRead.Absent, store.read(p256Keys))
+        assertSame(SealedRead.Absent, store.bringBack(p256Keys))
+        assertArrayEquals("still aside, as it was", sealed, setAside.readBytes())
+        store.write(p256Keys.recipient, "stand-in")
+
+        assertEquals("value", (store.bringBack(keys) as SealedRead.Found).value)
+
+        assertFalse(setAside.exists())
+        assertArrayEquals(sealed, file.readBytes())
+        assertSame("nothing is aside any more", SealedRead.Absent, store.bringBack(keys))
+    }
+
+    @Test
+    fun bringingBackCutShortByAWipeOfTheKeysIsStaleAndLeavesTheFileAside() {
+        val setAside = File(tmp.root, "settings.bin.corrupt")
+        val store = SealedJson(File(tmp.root, "settings.bin"), String.serializer(), Json)
+        SealedJson(setAside, String.serializer(), Json).write(keys.recipient, "value")
+        keys.destroyPrivateKeys()
+        assertSame(SealedRead.Stale, store.bringBack(keys, isCurrent = { false }))
+        assertTrue(setAside.exists())
+    }
+
+    @Test
     fun noFileIsAbsentNotStale() {
         val store = SealedJson(File(tmp.root, "none.bin"), String.serializer(), Json)
         assertSame(SealedRead.Absent, store.read(keys, isCurrent = { false }))

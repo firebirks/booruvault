@@ -214,6 +214,27 @@ class DownloadPreviewTest {
         }
     }
 
+    @Test
+    fun `a queue set aside for want of a key is back once it reads`() = runBlocking {
+        Site().use { site ->
+            site.refused.set(true)
+            val downloads = manager()
+            downloads.enqueue(listOf(post(1, site.port)), source)
+            assertEquals(DownloadStatus.FAILED, downloads.settled().single().status)
+            vault.lock()
+            withTimeout(5000) { downloads.tasks.first { it.isEmpty() } }
+            // As an unlock that could not read the key it was sealed to leaves it.
+            val setAside = File(root, "downloads.bin.corrupt")
+            assertTrue(File(root, "downloads.bin").renameTo(setAside))
+
+            assertTrue(vault.unlock(password.toCharArray()))
+            val back = withTimeout(5000) { downloads.tasks.first { it.isNotEmpty() } }.single()
+            assertEquals(1L, back.post.id)
+            assertEquals(DownloadStatus.FAILED, back.status)
+            assertFalse(setAside.exists())
+        }
+    }
+
     private companion object {
         val PREVIEW = ByteArray(9_000) { i -> (i * 7 + 3).toByte() }
         val FILE = ByteArray(40_000) { i -> (i * 31 + i / 251).toByte() }

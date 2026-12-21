@@ -77,11 +77,31 @@ data class AppSettings(
     /** The blacklist's rules, one a line, each a query: see [allows]. */
     val blacklistRules: List<String>
         get() = blacklistLines(blacklist)
+
+    /**
+     * Whether the user has set nothing here: the defaults, but for what the app notes on its own,
+     * the upgrade's word and the searches' tags, and the source last browsed.
+     */
+    val untouched: Boolean
+        get() = copy(selectedSourceId = null, tagUses = emptyMap(), upgradeNotice = null, upgradeDeletedFiles = 0) == AppSettings()
+
+    /** These settings with what the app noted on its own in [since], settings that stood in for them. */
+    fun withNotesOf(since: AppSettings): AppSettings = copy(
+        tagUses = (tagUses.keys + since.tagUses.keys).associateWith { id ->
+            val counts = tagUses[id].orEmpty().toMutableMap()
+            since.tagUses[id].orEmpty().forEach { (tag, uses) -> counts.merge(tag, uses, Int::plus) }
+            counts
+        },
+        upgradeNotice = since.upgradeNotice ?: upgradeNotice,
+        upgradeDeletedFiles = upgradeDeletedFiles + since.upgradeDeletedFiles,
+    )
 }
 
 /**
  * Settings, sources and their API keys, sealed inside the vault (`config.bin`). They exist in
  * memory only while the vault is unlocked; locking resets them to defaults and [ready] to false.
+ * A file that does not read is set aside and the settings start afresh; should it read at a later
+ * unlock, with nothing set meanwhile, it takes its place again.
  */
 class SettingsRepository(
     root: File,
@@ -119,15 +139,24 @@ class SettingsRepository(
                 mutex.withLock {
                     if (state is VaultState.Unlocked) {
                         beforeRead()
-                        val read = store.read(state.keys, { vault.keys === state.keys }) {
-                            _failures.trySend(Problem(Problem.Code.SETTINGS_UNREADABLE, "${file.name}.corrupt"))
-                        }
+                        val current = { vault.keys === state.keys }
+                        var unreadable = false
+                        val read = store.read(state.keys, current) { unreadable = true }
                         // The vault locked, or swapped its keys, during the read: the file is not
                         // known, and defaults taken for it would be sealed over it by the next edit.
                         // The state that follows is read in its turn.
                         if (read is SealedRead.Stale) return@withLock
-                        _settings.value = (read as? SealedRead.Found)?.value ?: AppSettings()
+                        val found = (read as? SealedRead.Found)?.value
+                        // Settings set aside while a retired key could not be read are sound: they
+                        // come back once it can, unless the user has set something since.
+                        val back = if (found == null || found.untouched) store.bringBack(state.keys, current) else SealedRead.Absent
+                        if (back is SealedRead.Stale) return@withLock
+                        val original = (back as? SealedRead.Found)?.value
+                        if (unreadable && original == null) _failures.trySend(Problem(Problem.Code.SETTINGS_UNREADABLE, "${file.name}.corrupt"))
+                        val settings = if (original != null && found != null) original.withNotesOf(found) else original ?: found ?: AppSettings()
+                        _settings.value = settings
                         _ready.value = true
+                        if (original != null && settings != original) persist { it }
                     } else {
                         // Forgotten first: whoever sees ready drop must not find the old values.
                         _settings.value = AppSettings()
