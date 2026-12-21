@@ -2,6 +2,7 @@ package io.github.firebirks.booruvault.vault
 
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.util.ProblemException
+import io.github.firebirks.booruvault.util.isAbsent
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.FileLocks
 import io.github.firebirks.booruvault.vault.crypto.Recipient
@@ -343,9 +344,14 @@ class VaultStore(
         reconcile(keys, forceSave = cached == null && indexFile.exists(), atOnce = true)
     }
 
-    /** Brings the list in line with the meta files on disk; the index follows, [atOnce] or when changes settle. */
+    /**
+     * Brings the list in line with the meta files on disk; the index follows, [atOnce] or when
+     * changes settle. A folder that is there and cannot be listed says nothing of what it holds:
+     * the list and the index stay as they are, and the next look at the folder tells.
+     */
     private fun reconcile(keys: VaultKeys, forceSave: Boolean = false, atOnce: Boolean = false) {
-        val onDisk = metaDir.list()?.filterNot { it.endsWith(".tmp") }?.toSet().orEmpty()
+        val listed = metaDir.list() ?: if (metaDir.isAbsent()) emptyArray() else return
+        val onDisk = listed.filterNot { it.endsWith(".tmp") }.toSet()
         val current = _items.value
         val kept = current.filter { it.id in onDisk }
         val known = kept.mapTo(HashSet()) { it.id }

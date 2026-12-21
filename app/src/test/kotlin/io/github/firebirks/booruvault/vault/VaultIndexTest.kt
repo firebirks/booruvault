@@ -16,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -135,6 +136,34 @@ class VaultIndexTest {
         fourth.awaitItems(3)
         delay(300)
         assertEquals(0, fourth.store.indexWrites)
+    }
+
+    @Test
+    fun `a meta folder that cannot be listed leaves the list and the index as they are`() = runBlocking {
+        val root = tmp.newFolder()
+        val first = Run(root, quietMs = 0)
+        first.vault.create(password.toCharArray(), fastKdf)
+        first.add("a")
+        first.add("b")
+        first.awaitItems(2)
+        withTimeout(10_000) { while (first.indexed() != setOf("a", "b")) delay(20) }
+        first.vault.lock()
+
+        val meta = File(root, "meta")
+        meta.setReadable(false)
+        try {
+            // Root lists any folder: there the case cannot be made.
+            assumeTrue(meta.list() == null)
+            val next = Run(root, quietMs = 0)
+            assertTrue(next.vault.unlock(password.toCharArray()))
+            withTimeout(10_000) { next.store.awaitLoaded() }
+            assertEquals(setOf("a", "b"), next.store.items.value.map { it.fileName }.toSet())
+            delay(300)
+            assertEquals(0, next.store.indexWrites)
+            assertEquals(setOf("a", "b"), next.indexed())
+        } finally {
+            meta.setReadable(true)
+        }
     }
 
     @Test
