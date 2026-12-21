@@ -31,7 +31,14 @@ object GenericHtml {
     private val media = setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "mp4", "webm", "mov", "m4v")
     private const val MIN_SIZE = 100
 
-    fun isMedia(url: String): Boolean = url.extensionFromUrl() in media
+    /**
+     * Whether [url] names a media file. One with a colon in its name is a wiki's page about the
+     * file, as MediaWiki's `/wiki/File:Photo.jpg`, and not the file.
+     */
+    fun isMedia(url: String): Boolean {
+        val name = url.substringBefore('?').substringAfterLast('/')
+        return url.extensionFromUrl() in media && ':' !in name && !name.contains("%3A", ignoreCase = true)
+    }
 
     /**
      * In order: links to media files (with the image inside them as preview), videos, then images

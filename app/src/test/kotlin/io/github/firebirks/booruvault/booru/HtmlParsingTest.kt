@@ -151,6 +151,17 @@ class HtmlParsingTest {
     }
 
     @Test
+    fun aWikisPageAboutAFileIsNotTheFile() {
+        assertTrue(GenericHtml.isMedia("https://example.org:8080/images/Photo.jpg?download=a:b"))
+        assertFalse(GenericHtml.isMedia("https://example.org/wiki/File:Photo.jpg"))
+        assertFalse(GenericHtml.isMedia("https://example.org/wiki/File%3APhoto.jpg"))
+        assertFalse(GenericHtml.isMedia("https://example.org/wiki/File%3aPhoto.jpg"))
+        val html = """<a href="/wiki/File:Photo.jpg"><img src="/thumb/Photo.jpg"></a>"""
+        // The image the page shows is still there, on its own.
+        assertEquals(listOf("https://example.org/thumb/Photo.jpg"), GenericHtml.extract(html, "https://example.org/wiki/Home", "w").map { it.fileUrl })
+    }
+
+    @Test
     fun genericPageExtraction() {
         val html = """
             <html><head><meta property="og:image" content="/cover.jpg"></head><body>

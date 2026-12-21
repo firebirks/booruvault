@@ -658,6 +658,7 @@ class DownloadManager(
                     throw ProblemException(Problem.Code.CHALLENGE, url)
                 }
                 if (!response.isSuccessful) throw ProblemException(Problem.Code.HTTP_STATUS, response.code.toString())
+                if (response.isPage()) throw ProblemException(Problem.Code.BAD_RESPONSE)
                 val body = response.body
                 contentType = body.contentType()?.let { "${it.type}/${it.subtype}" }
                 val total = body.contentLength()
@@ -826,6 +827,13 @@ class DownloadManager(
 internal fun downloadRequest(url: String, source: BooruSource): Request = Request.Builder().url(url)
     .header("User-Agent", UserAgents.forSource(source))
     .build()
+
+/**
+ * Whether the answer is a web page, whatever file its address names: an error, a login or a wiki's
+ * page about the file, sent with a status that says all is well.
+ */
+internal fun Response.isPage(): Boolean =
+    body.contentType()?.let { "${it.type}/${it.subtype}" } in setOf("text/html", "application/xhtml+xml")
 
 /**
  * What a later request can name to be given the rest of the file [response] began, and nothing

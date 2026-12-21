@@ -77,7 +77,7 @@ class QueuePreviews(root: File, private val vault: VaultManager, private val cli
 
     private suspend fun fetch(url: String, source: BooruSource): ByteArray? =
         client.newCall(downloadRequest(url, source)).withResponse { response ->
-            if (response.isSuccessful) response.body.bytesUpTo(MAX_BYTES)?.takeIf { it.isNotEmpty() } else null
+            if (response.isSuccessful && !response.isPage()) response.body.bytesUpTo(MAX_BYTES)?.takeIf { it.isNotEmpty() } else null
         }
 
     /** A preview that cannot be kept is no failure: it is asked for again the next time. */
