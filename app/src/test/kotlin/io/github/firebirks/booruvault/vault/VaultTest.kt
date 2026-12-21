@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -515,7 +516,7 @@ class VaultTest {
         val vault = VaultManager(root, json)
         vault.create("first".toCharArray(), fastKdf)
         val store = VaultStore(root, vault, json, scope)
-        VaultRekeyer(root, vault, scope)
+        val rekeyer = VaultRekeyer(root, vault, scope)
         val data = Random(2).nextBytes(10_000)
         add(store, data, "a")
         awaitItems(store, 1)
@@ -525,14 +526,20 @@ class VaultTest {
         File(obstacle, "x").writeText("")
 
         assertTrue(vault.changePassword("first".toCharArray(), "second".toCharArray()))
-        // Long past the five failed passes after which an unreadable file is given up.
-        assertNull(withTimeoutOrNull(8_000) { vault.rekeyPending.first { !it } })
+        // The run ends, rather than go over the vault for as long as the file cannot be written:
+        // the file is counted as held, and the old pair, which still reads it, is kept.
+        withTimeout(20_000) { combine(rekeyer.held, rekeyer.progress) { held, progress -> held == 1 && progress == null }.first { it } }
+        assertNull("no pass begins again by itself", withTimeoutOrNull(3_000) { rekeyer.progress.first { it != null } })
+        assertEquals(1, rekeyer.held.value)
+        assertTrue(vault.rekeyPending.value)
         assertArrayEquals(data, store.openMedia(store.items.value.single().id).use { it.readAll() })
 
+        // Room again: the next unlock finishes.
         obstacle.deleteRecursively()
-        withTimeout(20_000) { vault.rekeyPending.first { !it } }
         vault.lock()
         assertTrue(vault.unlock("second".toCharArray()))
+        withTimeout(20_000) { vault.rekeyPending.first { !it } }
+        assertEquals(0, rekeyer.held.value)
         awaitItems(store, 1)
         assertArrayEquals(data, store.openMedia(store.items.value.single().id).use { it.readAll() })
     }

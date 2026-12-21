@@ -65,12 +65,13 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  * change to the file, starts it again. What a try found with keys the vault no longer holds,
  * replaced or locked away meanwhile, is not counted: the run ends there. A streak lasts as long
  * as its run, and a run as long as the keys it began with, so no change of keys carries one on.
- * - A file that opens but cannot be written anew, on a full disk for one, is never given up.
- * - A file that cannot be read, for a reason that may pass, is never given up either: dropping
- *   the retired pairs would leave it sealed to a key the vault no longer has, though it may be
- *   sound. Once one has failed [GIVE_UP_AFTER] times in a row, the run stops at the end of that
- *   pass, dropping nothing, and the next unlock tries again. [held] counts the files whose last
- *   try came to one of these two.
+ * - A file that opens but cannot be written anew, on a full disk for one, or that cannot be read
+ *   for a reason that may pass, is never given up: dropping the retired pairs would leave it
+ *   sealed to a key the vault no longer has, though it may be sound. Once one has failed
+ *   [GIVE_UP_AFTER] times in a row, the run stops at the end of that pass, dropping nothing, and
+ *   the next unlock tries again: going on would open every file of the vault at every pass, for
+ *   as long as the storage stays full. [held] counts the files whose last try came to one of
+ *   these two.
  * - A folder of the vault that cannot be listed may hold files sealed to a retired pair: no pass
  *   is clean without it, and it counts in [held] as one more while it cannot. After
  *   [GIVE_UP_AFTER] listings in a row that fail, the run stops as for an unreadable file.
@@ -98,9 +99,11 @@ internal enum class EndStep { DAMAGED_DELETED, PAIRS_DROPPED }
  *    from the item its list holds, or from its media if that reads, and deletes it only when its
  *    item is known nowhere and its media is gone or fails the format's own checks
  *    ([VaultStore.repairMeta]); without a store it is left as it is. Only files gone are counted,
- *    whatever stops the step. One that changed, a meta file whose new copy could not be written
- *    (no room, for one), or whose media failed to read in a way that may pass, is judged anew,
- *    and the run goes on: neither the pairs nor the format marker go past it.
+ *    whatever stops the step. One that changed, or a meta file whose media failed to read in a
+ *    way that may pass, is judged anew, and the run goes on; so it does for a meta file whose new
+ *    copy could not be written (no room, for one), until that has failed [GIVE_UP_AFTER] times:
+ *    then the run stops as for any file that cannot be written, with this one counted in [held].
+ *    Neither the pairs nor the format marker go past any of them.
  * 2. The retired pairs are dropped from the header.
  * 3. The format pass, below, which the vault's state without them begins.
  * A crash between two steps resumes on its own: before step 2 the header still lists the retired
@@ -151,8 +154,9 @@ class VaultRekeyer internal constructor(
     private val _held = MutableStateFlow(0)
 
     /**
-     * Files that held the last run back (UNREADABLE or NOT_WRITTEN), and one more while a folder
-     * of the vault could not be listed; stays after the run stops, reset when a run starts.
+     * Files that held the last run back (UNREADABLE or NOT_WRITTEN, or a damaged meta file that
+     * could not be written anew), and one more while a folder of the vault could not be listed;
+     * stays after the run stops, reset when a run starts.
      */
     val held: StateFlow<Int> = _held.asStateFlow()
 
@@ -206,6 +210,9 @@ class VaultRekeyer internal constructor(
     private inner class Streaks {
         private val byFile = HashMap<File, Streak>()
 
+        /** How many times each damaged meta file, given up and unchanged since, could not be written anew. */
+        private val notRepaired = HashMap<File, Int>()
+
         /** How many streaks hold the run back. */
         private var holding = 0
 
@@ -222,14 +229,27 @@ class VaultRekeyer internal constructor(
             val streak = Streak(outcome, count, snapshot)
             // A file seen through needs no streak: the next outcome starts one afresh either way.
             put(file, streak.takeUnless { outcome == Outcome.RESEALED || outcome == Outcome.CURRENT })
+            // Changed since it was given up, or read after all: its repairs are counted afresh.
+            if (!streak.givenUp && notRepaired.remove(file) != null) publish()
             return streak
         }
 
-        fun remove(file: File) = put(file, null)
+        fun remove(file: File) {
+            notRepaired.remove(file)
+            put(file, null)
+        }
+
+        /** [file], a damaged meta file, could not be written anew: it stays given up, to be tried again. */
+        fun notRepaired(file: File) {
+            notRepaired.merge(file, 1, Int::plus)
+            publish()
+        }
 
         /** Forgets the files that are gone. */
         fun keepOnly(files: List<File>) {
-            byFile.keys.retainAll(files.toHashSet())
+            val there = files.toHashSet()
+            byFile.keys.retainAll(there)
+            notRepaired.keys.retainAll(there)
             holding = byFile.values.count { it.holds }
             publish()
         }
@@ -240,9 +260,11 @@ class VaultRekeyer internal constructor(
             publish()
         }
 
-        /** Some file has failed to read [GIVE_UP_AFTER] times in a row, or the vault's folders to be listed. */
+        /** Some file has failed to be read or written [GIVE_UP_AFTER] times in a row, or the vault's folders to be listed. */
         val stuck: Boolean
-            get() = unlisted >= GIVE_UP_AFTER || byFile.values.any { it.outcome == Outcome.UNREADABLE && it.count >= GIVE_UP_AFTER }
+            get() = unlisted >= GIVE_UP_AFTER ||
+                byFile.values.any { it.holds && it.count >= GIVE_UP_AFTER } ||
+                notRepaired.values.any { it >= GIVE_UP_AFTER }
 
         fun givenUp(): List<Pair<File, Streak>> = byFile.filterValues { it.givenUp }.toList()
 
@@ -253,7 +275,7 @@ class VaultRekeyer internal constructor(
         }
 
         private fun publish() {
-            _held.value = holding + (if (unlisted > 0) 1 else 0)
+            _held.value = holding + notRepaired.size + (if (unlisted > 0) 1 else 0)
         }
     }
 
@@ -322,7 +344,7 @@ class VaultRekeyer internal constructor(
                 }
                 _progress.value = RekeyProgress(done + 1, files.size, kind)
             }
-            // A file that has not read in as many tries: the next unlock tries again, the retired pairs kept.
+            // A file not read, or not written, in as many tries: the next unlock tries again, the retired pairs kept.
             if (streaks.stuck) return
             cleanPasses = if (resealed == 0 && failed == 0 && writesBefore == 0) cleanPasses + 1 else 0
             // A write that read the old recipient just before the header changed may still land.
@@ -333,7 +355,7 @@ class VaultRekeyer internal constructor(
                 // A pair the header lists could not be read for now: what it sealed may be sound.
                 // Nothing is deleted and nothing dropped; the next unlock tries again.
                 if (missing > 0) return
-                if (finish(keys, kind, streaks)) return
+                if (finish(keys, kind, streaks) || streaks.stuck) return
                 cleanPasses = 0
             }
             delay(if (resealed == 0) 1000 else 50)
@@ -342,8 +364,8 @@ class VaultRekeyer internal constructor(
 
     /**
      * Ends a settled re-keying, in order: in an upgrade the damaged files go, then the retired
-     * pairs. False, with nothing dropped, when a damaged file changed since it was judged: it is
-     * judged anew, and the run goes on.
+     * pairs. False, with nothing dropped, when a damaged file changed since it was judged, or a
+     * meta file could not be written anew: it is judged again, and the run goes on.
      */
     private suspend fun finish(keys: HybridKeys, kind: RekeyKind, streaks: Streaks): Boolean {
         if (kind == RekeyKind.UPGRADE) {
@@ -351,26 +373,27 @@ class VaultRekeyer internal constructor(
             // the vault holds reads it. Anything else is not the upgrade's to delete; see the class.
             val damaged = streaks.givenUp().filter { (file, _) -> sealedForP256(file) == true }
             // Deleted and counted as one: a lock in between would lose the count of files already gone.
-            val changed = withContext(NonCancellable) {
+            val waits = withContext(NonCancellable) {
                 var deleted = 0
-                var changed = false
+                var waits = false
                 try {
                     for ((file, streak) in damaged) {
-                        when (dispose(file, streak.snapshot, keys)) {
+                        val disposal = dispose(file, streak.snapshot, keys)
+                        when (disposal) {
                             Disposal.DELETED -> deleted++
                             Disposal.REPLACED, Disposal.LEFT -> Unit
                             // The end waits: the file is judged anew, and the run goes on.
-                            Disposal.CHANGED -> changed = true
+                            Disposal.CHANGED, Disposal.NOT_WRITTEN -> waits = true
                         }
-                        streaks.remove(file)
+                        if (disposal == Disposal.NOT_WRITTEN) streaks.notRepaired(file) else streaks.remove(file)
                     }
                 } finally {
                     // Whatever stopped the loop, the files already gone are counted.
                     reportDeleted(deleted)
                 }
-                changed
+                waits
             }
-            if (changed) return false
+            if (waits) return false
         }
         afterEndStep(EndStep.DAMAGED_DELETED)
         currentCoroutineContext().ensureActive()
@@ -402,9 +425,12 @@ class VaultRekeyer internal constructor(
 
         /**
          * Left as it is, to be judged anew: changed since it was judged, the vault's keys changed
-         * meanwhile, or a meta file the store could not write anew or tell the fate of for now.
+         * meanwhile, or a meta file the store could not tell the fate of for now.
          */
         CHANGED,
+
+        /** A meta file left as it is: the store could not write its new copy, for want of room for one. */
+        NOT_WRITTEN,
     }
 
     /**
@@ -420,7 +446,8 @@ class VaultRekeyer internal constructor(
                 null -> Disposal.LEFT
                 MetaRepair.REBUILT -> Disposal.REPLACED
                 MetaRepair.DELETED -> Disposal.DELETED
-                MetaRepair.CHANGED, MetaRepair.NOT_WRITTEN -> Disposal.CHANGED
+                MetaRepair.CHANGED -> Disposal.CHANGED
+                MetaRepair.NOT_WRITTEN -> Disposal.NOT_WRITTEN
             }
         }
     } catch (e: CancellationException) {
@@ -480,7 +507,7 @@ class VaultRekeyer internal constructor(
                             true -> when (dispose(file, snapshot, keys)) {
                                 Disposal.DELETED -> deleted++
                                 Disposal.REPLACED -> Unit
-                                Disposal.LEFT, Disposal.CHANGED -> left++
+                                Disposal.LEFT, Disposal.CHANGED, Disposal.NOT_WRITTEN -> left++
                             }
                             // In the shape of version 3 whatever its version byte says, or a header the
                             // format does not read: no older version's file, and not the pass's to delete.

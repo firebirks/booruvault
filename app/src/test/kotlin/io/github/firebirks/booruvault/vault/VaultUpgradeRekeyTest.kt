@@ -350,6 +350,32 @@ class VaultUpgradeRekeyTest {
     }
 
     @Test
+    fun aMetaThatIsNeverWrittenAnewEndsTheRunUntilTheNextUnlock() = runBlocking {
+        val v = Legacy(indexed = true, withStore = true)
+        val meta = File(v.root, "meta/${v.ids[1]}")
+        damage(meta)
+        val bytes = meta.readBytes()
+        val blocker = File(v.root, "meta/${v.ids[1]}.tmp").apply { mkdirs() }
+        File(blocker, "in the way").writeText("")
+
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        withTimeout(60_000) { combine(v.rekeyer.held, v.rekeyer.progress) { held, progress -> held == 1 && progress == null }.first { it } }
+        // Stopped with nothing dropped, and the file as it was.
+        assertArrayEquals(bytes, meta.readBytes())
+        assertEquals(RetiredKey.P256, header(v.root).retired.single().kind)
+        assertFalse(File(v.root, "format-3").exists())
+        assertEquals(0, deleted.get())
+
+        assertTrue(blocker.deleteRecursively())
+        v.vault.lock()
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        awaitDone(v.root, v.vault)
+        assertEquals(SealedFormat.VERSION, SealedFormat.versionOf(meta))
+        assertEquals(0, v.rekeyer.held.value)
+        assertEquals(0, deleted.get())
+    }
+
+    @Test
     fun aMediaFileThatCannotBeReadForNowKeepsItsDamagedMeta() = runBlocking {
         val judged = AtomicInteger()
         lateinit var meta: File
@@ -503,15 +529,20 @@ class VaultUpgradeRekeyTest {
         assertTrue(File(x.path + ".rekey").mkdir())
 
         assertTrue(v.vault.unlock("pw".toCharArray()))
-        // Long past the five tries after which a damaged file is given up, and two passes more.
-        withTimeout(30_000) { while (tries.get() < 8) delay(50) }
+        // As many tries as a damaged file is given up after: the run stops there, and keeps it.
+        withTimeout(30_000) { combine(v.rekeyer.held, v.rekeyer.progress) { held, progress -> held == 1 && progress == null }.first { it } }
+        // The next unlock tries as many times more.
+        val before = tries.get()
+        v.vault.lock()
+        assertTrue(v.vault.unlock("pw".toCharArray()))
+        withTimeout(30_000) { while (tries.get() < before + 5) delay(50) }
+        withTimeout(30_000) { combine(v.rekeyer.held, v.rekeyer.progress) { held, progress -> held == 1 && progress == null }.first { it } }
 
         assertTrue(x.exists())
         assertEquals(SealedFormat.P256_VERSION, SealedFormat.versionOf(x))
         assertArrayEquals(v.contents[x], reads(x, v.vault.keys!!))
         assertEquals(RetiredKey.P256, header(v.root).retired.single().kind)
         assertTrue(v.vault.rekeyPending.value)
-        assertTrue(v.rekeyer.held.value >= 1)
         assertEquals(0, deleted.get())
     }
 
