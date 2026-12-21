@@ -389,6 +389,10 @@
         <item quantity="other">%d mislukt</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d niet geïmporteerd: de kluis werd vergrendeld</item>
+        <item quantity="other">%d niet geïmporteerd: de kluis werd vergrendeld</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d origineel niet verwijderd</item>
         <item quantity="other">%d originelen niet verwijderd</item>

@@ -427,6 +427,12 @@
         <item quantity="other">Nieudane: %d</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">Nie zaimportowano: %d, sejf został zablokowany</item>
+        <item quantity="few">Nie zaimportowano: %d, sejf został zablokowany</item>
+        <item quantity="many">Nie zaimportowano: %d, sejf został zablokowany</item>
+        <item quantity="other">Nie zaimportowano: %d, sejf został zablokowany</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">Nie usunięto %d oryginału</item>
         <item quantity="few">Nie usunięto %d oryginałów</item>

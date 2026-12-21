@@ -370,6 +370,9 @@
         <item quantity="other">ล้มเหลว %d รายการ</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="other">ไม่ได้นำเข้า %d รายการ: คลังนิรภัยถูกล็อก</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="other">ไม่ได้ลบต้นฉบับ %d รายการ</item>
     </plurals>

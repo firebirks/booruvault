@@ -133,6 +133,7 @@ private fun VaultContents(onOpenItem: (String) -> Unit) {
     val selectedCollection = collections.firstOrNull { it.id == vm.collectionId }
 
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it.resolve(context)) } }
+    ShowTransfersEnded(vm, snackbar)
     LaunchedEffect(vm) {
         vm.scrollTo.collect { id ->
             val index = vm.items.value.orEmpty().indexOfFirst { it.id == id }

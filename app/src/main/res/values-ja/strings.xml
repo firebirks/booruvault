@@ -370,6 +370,9 @@
         <item quantity="other">%d 件失敗</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s：%2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="other">%d 件は未インポート：保管庫がロックされました</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="other">%d 件の元ファイルは削除されていません</item>
     </plurals>

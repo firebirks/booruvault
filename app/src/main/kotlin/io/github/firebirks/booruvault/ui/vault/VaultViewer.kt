@@ -111,6 +111,7 @@ fun VaultViewer(startId: String, onClose: () -> Unit, onSearchTag: (String) -> U
     val snackbar = remember { SnackbarHostState() }
     // The vault screen's own snackbar sits under this viewer, where nothing is seen.
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it.resolve(context)) } }
+    ShowTransfersEnded(vm, snackbar)
     // The view model keeps the vault open while the picker is up, and the item it was opened for.
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         vm.pickerClosed()

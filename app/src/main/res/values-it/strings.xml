@@ -408,6 +408,11 @@
         <item quantity="other">%d non riusciti</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d non importato: il vault si è bloccato</item>
+        <item quantity="many">%d non importati: il vault si è bloccato</item>
+        <item quantity="other">%d non importati: il vault si è bloccato</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d originale non eliminato</item>
         <item quantity="many">%d originali non eliminati</item>

@@ -408,6 +408,11 @@
         <item quantity="other">%d échecs</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s : %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d non importé : le coffre s\'est verrouillé</item>
+        <item quantity="many">%d non importés : le coffre s\'est verrouillé</item>
+        <item quantity="other">%d non importés : le coffre s\'est verrouillé</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d original non supprimé</item>
         <item quantity="many">%d originaux non supprimés</item>

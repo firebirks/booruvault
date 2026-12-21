@@ -370,6 +370,9 @@
         <item quantity="other">%d개 실패</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="other">%d개 가져오지 못함: 보관함이 잠겼습니다</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="other">원본 %d개 삭제 안 됨</item>
     </plurals>

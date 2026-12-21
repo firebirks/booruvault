@@ -49,6 +49,7 @@ import io.github.firebirks.booruvault.vault.VaultManager
 import io.github.firebirks.booruvault.vault.VaultRekeyer
 import io.github.firebirks.booruvault.vault.VaultState
 import io.github.firebirks.booruvault.vault.VaultStore
+import io.github.firebirks.booruvault.vault.TransferRunner
 import io.github.firebirks.booruvault.vault.VaultTransfer
 import coil3.ImageLoader
 import coil3.gif.AnimatedImageDecoder
@@ -152,6 +153,7 @@ class AppContainer(private val context: Context) {
     // The count of damaged files it deletes goes to the vault, which holds it until the settings do.
     val rekeyer = VaultRekeyer(vaultDir, vault, scope, store = vaultStore)
     val transfer = VaultTransfer(context, vaultStore)
+    val transfers = TransferRunner(vault, scope)
     val backups = BackupRunner(context, VaultBackup(vaultDir, vault, json), vault, scope) {
         ContextCompat.startForegroundService(context, Intent(context, BackupService::class.java))
     }

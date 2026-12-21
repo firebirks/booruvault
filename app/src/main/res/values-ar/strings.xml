@@ -465,6 +465,14 @@
         <item quantity="other">تعذّر استيراد %d ملف</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="zero">لم يُستورد %d ملف: أُقفلت الخزنة</item>
+        <item quantity="one">لم يُستورد %d ملف: أُقفلت الخزنة</item>
+        <item quantity="two">لم يُستورد %d ملفين: أُقفلت الخزنة</item>
+        <item quantity="few">لم تُستورد %d ملفات: أُقفلت الخزنة</item>
+        <item quantity="many">لم يُستورد %d ملفًا: أُقفلت الخزنة</item>
+        <item quantity="other">لم يُستورد %d ملف: أُقفلت الخزنة</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="zero">لم يُحذف %d ملف أصلي</item>
         <item quantity="one">لم يُحذف %d ملف أصلي</item>

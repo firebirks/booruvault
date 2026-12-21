@@ -389,6 +389,10 @@
         <item quantity="other">%d başarısız</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d içe aktarılmadı: kasa kilitlendi</item>
+        <item quantity="other">%d içe aktarılmadı: kasa kilitlendi</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d orijinal silinmedi</item>
         <item quantity="other">%d orijinal silinmedi</item>

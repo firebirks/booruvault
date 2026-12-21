@@ -389,6 +389,10 @@
         <item quantity="other">%d fehlgeschlagen</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d nicht importiert: Der Tresor wurde gesperrt</item>
+        <item quantity="other">%d nicht importiert: Der Tresor wurde gesperrt</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d Original nicht gelöscht</item>
         <item quantity="other">%d Originale nicht gelöscht</item>

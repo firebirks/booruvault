@@ -408,6 +408,11 @@
         <item quantity="other">%d fallidos</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d sin importar: la bóveda se bloqueó</item>
+        <item quantity="many">%d sin importar: la bóveda se bloqueó</item>
+        <item quantity="other">%d sin importar: la bóveda se bloqueó</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d original no eliminado</item>
         <item quantity="many">%d originales no eliminados</item>

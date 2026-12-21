@@ -229,6 +229,9 @@ class VaultStore(
 
     fun containsMd5(md5: String): Boolean = _items.value.any { it.md5.equals(md5, ignoreCase = true) }
 
+    /** Whether what the vault holds can be read; a locked one can only be added to. */
+    val unlocked: Boolean get() = manager.keys != null
+
     private fun requireKeys(): VaultKeys = manager.keys ?: throw VaultLockedException()
 
     /** Seals what [block] writes as the media of item [id]. Returns the plaintext size. */

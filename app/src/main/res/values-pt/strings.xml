@@ -408,6 +408,11 @@
         <item quantity="other">%d com falha</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d não importado: o cofre foi bloqueado</item>
+        <item quantity="many">%d não importados: o cofre foi bloqueado</item>
+        <item quantity="other">%d não importados: o cofre foi bloqueado</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d original não excluído</item>
         <item quantity="many">%d originais não excluídos</item>

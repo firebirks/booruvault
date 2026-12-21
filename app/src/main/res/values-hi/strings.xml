@@ -389,6 +389,10 @@
         <item quantity="other">%d विफल रहे</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">%d इंपोर्ट नहीं हुआ: तिजोरी लॉक हो गई</item>
+        <item quantity="other">%d इंपोर्ट नहीं हुए: तिजोरी लॉक हो गई</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d ओरिजिनल नहीं मिटाया गया</item>
         <item quantity="other">%d ओरिजिनल नहीं मिटाए गए</item>

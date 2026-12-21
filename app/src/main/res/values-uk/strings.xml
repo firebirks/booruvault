@@ -427,6 +427,12 @@
         <item quantity="other">%d з помилкою</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s: %2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="one">Не імпортовано %d файл: сховище заблоковано</item>
+        <item quantity="few">Не імпортовано %d файли: сховище заблоковано</item>
+        <item quantity="many">Не імпортовано %d файлів: сховище заблоковано</item>
+        <item quantity="other">Не імпортовано %d файлу: сховище заблоковано</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="one">%d оригінал не видалено</item>
         <item quantity="few">%d оригінали не видалено</item>

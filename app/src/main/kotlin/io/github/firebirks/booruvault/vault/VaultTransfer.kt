@@ -11,113 +11,121 @@ import io.github.firebirks.booruvault.util.Mime
 import io.github.firebirks.booruvault.util.Problem
 import io.github.firebirks.booruvault.util.ProblemException
 import io.github.firebirks.booruvault.util.safeFileName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
+/** How an import or an export ended: what [TransferRunner] keeps until it is shown. */
+sealed interface TransferOutcome {
+    /** The same, without the names of files and folders, which a locked vault does not leave in memory. */
+    fun withoutNames(): TransferOutcome
+}
+
+/** A file that could not be imported: which, and why. */
+data class ImportFailure(val name: String, val problem: Problem)
+
+/** [leftOut] files were not imported because the vault locked first; one [failed] on its own account. */
+data class ImportResult(
+    val imported: Int,
+    val failed: Int = 0,
+    val firstFailure: ImportFailure? = null,
+    val originalsNotDeleted: Int = 0,
+    val leftOut: Int = 0,
+) : TransferOutcome {
+    override fun withoutNames() = copy(firstFailure = null)
+}
+
+/** How many of the files were written, where, and what stopped the first that was not, or the lock that stopped the rest. */
+data class ExportResult(val done: Int, val total: Int, val folderName: String?, val firstProblem: Problem?) : TransferOutcome {
+    val failed: Int get() = total - done
+
+    override fun withoutNames() = copy(folderName = null, firstProblem = firstProblem?.copy(detail = null))
+}
+
+/** One file was exported where the user chose. */
+data object FileExported : TransferOutcome {
+    override fun withoutNames() = this
+}
+
+/** The work ended before it could tell one file from another. */
+data class TransferFailed(val importing: Boolean, val problem: Problem) : TransferOutcome {
+    override fun withoutNames() = copy(problem = problem.copy(detail = null))
+}
+
 /** Moving files between the device and the vault. Plaintext only ever streams through memory. */
 class VaultTransfer(private val context: Context, private val store: VaultStore) {
     private val resolver: ContentResolver get() = context.contentResolver
 
-    /** A file that could not be imported: which, and why. */
-    data class Failure(val name: String, val problem: Problem)
-
-    data class ImportResult(val imported: Int, val failures: List<Failure>, val originalsNotDeleted: Int) {
-        val failed: Int get() = failures.size
-    }
-
-    /** How many of the files were written, where, and what stopped the first that was not. */
-    data class ExportResult(val done: Int, val total: Int, val folderName: String?, val firstProblem: Problem?) {
-        val failed: Int get() = total - done
-    }
-
+    /** Imports [uris], one after the other, until the vault locks: see [importEach]. */
     suspend fun import(uris: List<Uri>, deleteOriginals: Boolean, onProgress: (Int, Int) -> Unit): ImportResult =
-        withContext(Dispatchers.IO) {
-            var imported = 0
-            val failures = ArrayList<Failure>()
-            var notDeleted = 0
-            uris.forEachIndexed { index, uri ->
-                ensureActive()
-                onProgress(index, uris.size)
-                val id = store.newId()
-                var name = uri.lastPathSegment ?: "file"
+        withContext(Dispatchers.IO) { importEach(uris, store::unlocked, onProgress) { importOne(it, deleteOriginals) } }
+
+    private suspend fun importOne(uri: Uri, deleteOriginal: Boolean): Imported {
+        val id = store.newId()
+        var name = uri.lastPathSegment ?: "file"
+        try {
+            val (described, declared) = describe(uri)
+            name = described
+            if (declared != null && declared > VaultStore.MAX_MEDIA_BYTES) throw MediaTooLargeException()
+            val mime = resolver.getType(uri)?.takeIf { it != "application/octet-stream" }
+                ?: Mime.fromExtension(name.substringAfterLast('.', ""))
+            val size = store.writeMedia(id) { out ->
+                resolver.openInputStream(uri)?.use { copyWiping(SourceStream(it), out, ::requireUnlocked) } ?: throw ProblemException(Problem.Code.FILE_UNREADABLE, name)
+            }
+            val thumb = store.openMedia(id).use { Thumbnails.from(it, mime) }
+            thumb.jpeg?.let {
                 try {
-                    val (described, declared) = describe(uri)
-                    name = described
-                    if (declared != null && declared > VaultStore.MAX_MEDIA_BYTES) throw MediaTooLargeException()
-                    val mime = resolver.getType(uri)?.takeIf { it != "application/octet-stream" }
-                        ?: Mime.fromExtension(name.substringAfterLast('.', ""))
-                    val size = store.writeMedia(id) { out ->
-                        resolver.openInputStream(uri)?.use { copyWiping(SourceStream(it), out) } ?: throw ProblemException(Problem.Code.FILE_UNREADABLE, name)
-                    }
-                    val thumb = store.openMedia(id).use { Thumbnails.from(it, mime) }
-                    thumb.jpeg?.let {
-                        try {
-                            store.writeThumbnail(id, it)
-                        } finally {
-                            it.fill(0)
-                        }
-                    }
-                    store.commit(
-                        VaultItem(
-                            id = id,
-                            addedAt = System.currentTimeMillis(),
-                            fileName = safeFileName(name),
-                            mimeType = mime,
-                            size = size,
-                            width = thumb.width,
-                            height = thumb.height,
-                            hasThumbnail = thumb.jpeg != null,
-                        ),
-                    )
-                    imported++
-                    if (deleteOriginals) {
-                        val deleted = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
-                        if (!deleted) notDeleted++
-                    }
-                } catch (e: Exception) {
-                    store.discard(id)
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    failures += Failure(name, e.importProblem(name))
+                    store.writeThumbnail(id, it)
+                } finally {
+                    it.fill(0)
                 }
             }
-            onProgress(uris.size, uris.size)
-            ImportResult(imported, failures, notDeleted)
+            store.commit(
+                VaultItem(
+                    id = id,
+                    addedAt = System.currentTimeMillis(),
+                    fileName = safeFileName(name),
+                    mimeType = mime,
+                    size = size,
+                    width = thumb.width,
+                    height = thumb.height,
+                    hasThumbnail = thumb.jpeg != null,
+                ),
+            )
+            val left = deleteOriginal && !runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+            return Imported.Done(originalLeft = left)
+        } catch (e: Exception) {
+            store.discard(id)
+            if (e is CancellationException) throw e
+            return Imported.Failed(ImportFailure(name, e.importProblem(name)))
         }
+    }
 
     /**
-     * Writes decrypted copies into a folder the user picked. A file the folder refuses, or that
-     * cannot be written, is counted and the first reason kept, so the message can say what went
-     * where rather than just how many.
+     * Writes decrypted copies into a folder the user picked, until the vault locks. A file the
+     * folder refuses, or that cannot be written, is counted and the first reason kept, so the
+     * message can say what went where rather than just how many.
      */
     suspend fun exportToFolder(items: List<VaultItem>, tree: Uri, onProgress: (Int, Int) -> Unit): ExportResult =
         withContext(Dispatchers.IO) {
             val folder = DocumentFile.fromTreeUri(context, tree) ?: throw ProblemException(Problem.Code.FOLDER_UNAVAILABLE)
-            var done = 0
-            var firstProblem: Problem? = null
-            items.forEachIndexed { index, item ->
-                ensureActive()
-                onProgress(index, items.size)
-                val target = folder.createFile(item.mimeType, item.fileName)
-                if (target == null) {
-                    if (firstProblem == null) firstProblem = Problem(Problem.Code.STORAGE_WRITE, item.fileName)
-                    return@forEachIndexed
-                }
+            exportEach(items, folder.name, store::unlocked, onProgress) { item ->
+                val target = folder.createFile(item.mimeType, item.fileName) ?: return@exportEach Problem(Problem.Code.STORAGE_WRITE, item.fileName)
                 try {
                     write(item, target.uri)
-                    done++
+                    null
                 } catch (e: Exception) {
                     // One that never opened is there all the same, empty.
                     target.delete()
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    if (firstProblem == null) firstProblem = e.writeProblem(item.fileName)
+                    if (e is CancellationException) throw e
+                    e.writeProblem(item.fileName)
                 }
             }
-            onProgress(items.size, items.size)
-            ExportResult(done, items.size, folder.name, firstProblem)
         }
 
     /** Writes a decrypted copy of [item] into the document the user picked; what stops it is thrown as a [ProblemException]. */
@@ -125,7 +133,7 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
         try {
             write(item, target)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             throw ProblemException(e.writeProblem(item.fileName), e)
         }
     }
@@ -136,8 +144,13 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
             writeCopy(
                 open = { resolver.openOutputStream(target, "wt") ?: throw IOException("cannot write $target") },
                 discard = { discard(target) },
-            ) { copyWiping(media.inputStream(), it) }
+            ) { copyWiping(media.inputStream(), it, ::requireUnlocked) }
         }
+    }
+
+    /** A lock ends the copy under way too, between one buffer and the next. */
+    private fun requireUnlocked() {
+        if (!store.unlocked) throw VaultLockedException()
     }
 
     /** Deletes [target], or empties it where its provider does not delete: nothing of the copy stays in clear. */
@@ -156,6 +169,50 @@ class VaultTransfer(private val context: Context, private val store: VaultStore)
         }
         return (uri.lastPathSegment ?: "file") to null
     }
+}
+
+/** What became of one file of an import. */
+internal sealed interface Imported {
+    /** In the vault; [originalLeft] when its original was to be deleted and could not be. */
+    data class Done(val originalLeft: Boolean = false) : Imported
+    data class Failed(val failure: ImportFailure) : Imported
+}
+
+/**
+ * Imports [files] with [one], in order. A lock stops it: the file it lands on, which then fails
+ * for want of the keys, and those after it are left out, and counted as that.
+ */
+internal suspend fun <F> importEach(files: List<F>, unlocked: () -> Boolean, onProgress: (Int, Int) -> Unit, one: suspend (F) -> Imported): ImportResult {
+    var result = ImportResult(0)
+    for ((index, file) in files.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        if (!unlocked()) return result.copy(leftOut = files.size - index)
+        onProgress(index, files.size)
+        result = when (val it = one(file)) {
+            is Imported.Done -> result.copy(imported = result.imported + 1, originalsNotDeleted = result.originalsNotDeleted + if (it.originalLeft) 1 else 0)
+            is Imported.Failed ->
+                if (unlocked()) result.copy(failed = result.failed + 1, firstFailure = result.firstFailure ?: it.failure)
+                else return result.copy(leftOut = files.size - index)
+        }
+    }
+    onProgress(files.size, files.size)
+    return result
+}
+
+/** Exports [items] into [folderName] with [one], which returns what stopped it, in order; a lock stops it, and is then the reason given. */
+internal suspend fun <F> exportEach(items: List<F>, folderName: String?, unlocked: () -> Boolean, onProgress: (Int, Int) -> Unit, one: suspend (F) -> Problem?): ExportResult {
+    var done = 0
+    var firstProblem: Problem? = null
+    for ((index, item) in items.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        onProgress(index, items.size)
+        val problem = if (unlocked()) one(item) else Problem(Problem.Code.VAULT_LOCKED)
+        if (problem == null) done++
+        else if (!unlocked()) return ExportResult(done, items.size, folderName, Problem(Problem.Code.VAULT_LOCKED))
+        else if (firstProblem == null) firstProblem = problem
+    }
+    onProgress(items.size, items.size)
+    return ExportResult(done, items.size, folderName, firstProblem)
 }
 
 /**
@@ -177,11 +234,12 @@ internal fun writeCopy(open: () -> OutputStream, discard: () -> Unit, copy: (Out
 internal fun Throwable.writeProblem(name: String): Problem =
     if (this is HasProblem) problem else Problem(Problem.Code.STORAGE_WRITE, message?.takeIf { it.isNotBlank() } ?: name)
 
-/** Like copyTo, but the plaintext passing through the buffer does not outlive the copy. */
-internal fun copyWiping(input: InputStream, output: OutputStream) {
+/** Like copyTo, but the plaintext passing through the buffer does not outlive the copy, and [proceed] may end it, by throwing, before each. */
+internal fun copyWiping(input: InputStream, output: OutputStream, proceed: () -> Unit = {}) {
     val buffer = ByteArray(256 * 1024)
     try {
         while (true) {
+            proceed()
             val n = input.read(buffer)
             if (n < 0) break
             output.write(buffer, 0, n)

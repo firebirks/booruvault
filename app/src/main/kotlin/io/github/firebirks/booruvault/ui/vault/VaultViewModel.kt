@@ -8,17 +8,28 @@ import kotlinx.coroutines.Dispatchers
 import io.github.firebirks.booruvault.vault.TagQuery
 import io.github.firebirks.booruvault.vault.TagCollection
 import io.github.firebirks.booruvault.util.Problem
-import io.github.firebirks.booruvault.util.toProblem
 import io.github.firebirks.booruvault.ui.common.UiText
+import io.github.firebirks.booruvault.ui.common.resolve
 import io.github.firebirks.booruvault.R
 import android.net.Uri
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.firebirks.booruvault.AppContainer
+import io.github.firebirks.booruvault.vault.EndedTransfer
+import io.github.firebirks.booruvault.vault.ExportResult
+import io.github.firebirks.booruvault.vault.FileExported
+import io.github.firebirks.booruvault.vault.ImportResult
+import io.github.firebirks.booruvault.vault.Transfer
+import io.github.firebirks.booruvault.vault.TransferFailed
+import io.github.firebirks.booruvault.vault.TransferOutcome
 import io.github.firebirks.booruvault.vault.VaultItem
 import io.github.firebirks.booruvault.vault.VaultState
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,9 +42,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** Progress of an import or export: [done] of [total]. */
-data class Transfer(val importing: Boolean, val done: Int, val total: Int)
 
 class VaultViewModel(private val c: AppContainer) : ViewModel() {
     var query by mutableStateOf("")
@@ -96,8 +104,12 @@ class VaultViewModel(private val c: AppContainer) : ViewModel() {
         pickerHold = null
     }
 
-    private val _transfer = MutableStateFlow<Transfer?>(null)
-    val transfer: StateFlow<Transfer?> = _transfer.asStateFlow()
+    val transfer: StateFlow<Transfer?> = c.transfers.running
+
+    /** Imports and exports that are over: each stays until a screen has shown it, as [transferShown] tells. */
+    val transfersEnded: StateFlow<List<EndedTransfer>> = c.transfers.ended
+
+    fun transferShown(transfer: EndedTransfer) = c.transfers.shown(transfer)
 
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val messages: SharedFlow<UiText> = _messages
@@ -144,57 +156,21 @@ class VaultViewModel(private val c: AppContainer) : ViewModel() {
 
     fun import(uris: List<Uri>, deleteOriginals: Boolean) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
-            val result = try {
-                c.transfer.import(uris, deleteOriginals) { done, total -> _transfer.value = Transfer(true, done, total) }
-            } finally {
-                _transfer.value = null
-            }
-            // The counts, and for what failed the first file's name and reason: enough to know
-            // what to do about it, without a list that would not fit a message.
-            val first = result.failures.firstOrNull()
-            _messages.tryEmit(
-                UiText.Join(
-                    listOfNotNull(
-                        UiText.Plural(R.plurals.vault_imported, result.imported),
-                        if (result.failed > 0) UiText.Plural(R.plurals.vault_import_failed, result.failed) else null,
-                        first?.let { UiText.Res(R.string.vault_import_failure_detail, listOf(it.name, UiText.Of(it.problem))) },
-                        if (result.originalsNotDeleted > 0) UiText.Plural(R.plurals.vault_originals_kept, result.originalsNotDeleted) else null,
-                    ),
-                ),
-            )
-        }
+        c.transfers.start(importing = true, uris.size) { c.transfer.import(uris, deleteOriginals, it) }
     }
 
     fun exportToFolder(ids: Set<String>, tree: Uri) {
         val chosen = c.vaultStore.items.value.filter { it.id in ids }
         if (chosen.isEmpty()) return
-        viewModelScope.launch {
-            val result = try {
-                c.transfer.exportToFolder(chosen, tree) { done, total -> _transfer.value = Transfer(false, done, total) }
-            } catch (e: Exception) {
-                _messages.tryEmit(exportFailed(e))
-                return@launch
-            } finally {
-                _transfer.value = null
-            }
-            clearSelection()
-            val folder = result.folderName ?: UiText.Res(R.string.vault_export_folder_fallback)
-            _messages.tryEmit(
-                if (result.failed == 0) {
-                    UiText.Plural(R.plurals.vault_exported_to, result.done, listOf(result.done, folder))
-                } else {
-                    UiText.Plural(R.plurals.vault_export_partial, result.total, listOf(result.done, result.total, folder, UiText.Of(result.firstProblem ?: Problem(Problem.Code.UNKNOWN))))
-                },
-            )
-        }
+        val export = c.transfers.start(importing = false, chosen.size) { c.transfer.exportToFolder(chosen, tree, it) }
+        // A folder that could not be opened leaves the selection, to pick another one for.
+        viewModelScope.launch { if (export.await() is ExportResult) clearSelection() }
     }
 
     fun exportOne(item: VaultItem, target: Uri) {
-        viewModelScope.launch {
-            runCatching { c.transfer.exportTo(item, target) }
-                .onSuccess { _messages.tryEmit(UiText.Res(R.string.vault_exported_one)) }
-                .onFailure { _messages.tryEmit(exportFailed(it)) }
+        c.transfers.start(importing = false, 1) {
+            c.transfer.exportTo(item, target)
+            FileExported
         }
     }
 
@@ -213,6 +189,45 @@ class VaultViewModel(private val c: AppContainer) : ViewModel() {
         if (collectionId == id) collectionId = null
         viewModelScope.launch { c.settings.deleteCollection(id) }
     }
+}
 
-    private fun exportFailed(e: Throwable): UiText = UiText.Res(R.string.vault_export_failed, listOf(UiText.Of(e.toProblem())))
+/** What to say of an import or export that is over. */
+internal fun TransferOutcome.text(): UiText = when (this) {
+    // The counts, and for what failed the first file's name and reason: enough to know what to
+    // do about it, without a list that would not fit a message.
+    is ImportResult -> UiText.Join(
+        listOfNotNull(
+            UiText.Plural(R.plurals.vault_imported, imported),
+            if (failed > 0) UiText.Plural(R.plurals.vault_import_failed, failed) else null,
+            firstFailure?.let { UiText.Res(R.string.vault_import_failure_detail, listOf(it.name, UiText.Of(it.problem))) },
+            if (leftOut > 0) UiText.Plural(R.plurals.vault_import_left_out, leftOut) else null,
+            if (originalsNotDeleted > 0) UiText.Plural(R.plurals.vault_originals_kept, originalsNotDeleted) else null,
+        ),
+    )
+    is ExportResult -> {
+        val folder = folderName ?: UiText.Res(R.string.vault_export_folder_fallback)
+        if (failed == 0) {
+            UiText.Plural(R.plurals.vault_exported_to, done, listOf(done, folder))
+        } else {
+            UiText.Plural(R.plurals.vault_export_partial, total, listOf(done, total, folder, UiText.Of(firstProblem ?: Problem(Problem.Code.UNKNOWN))))
+        }
+    }
+    FileExported -> UiText.Res(R.string.vault_exported_one)
+    is TransferFailed -> if (importing) UiText.Of(problem) else UiText.Res(R.string.vault_export_failed, listOf(UiText.Of(problem)))
+}
+
+/**
+ * Shows in [snackbar] the imports and exports that ended, one at a time. Forgotten once shown, not
+ * before: a screen left meanwhile leaves it for the next one that listens.
+ */
+@Composable
+internal fun ShowTransfersEnded(vm: VaultViewModel, snackbar: SnackbarHostState) {
+    val context = LocalContext.current
+    LaunchedEffect(vm) {
+        vm.transfersEnded.collect { list ->
+            val next = list.firstOrNull() ?: return@collect
+            snackbar.showSnackbar(next.outcome.text().resolve(context))
+            vm.transferShown(next)
+        }
+    }
 }

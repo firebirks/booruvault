@@ -370,6 +370,9 @@
         <item quantity="other">%d 个失败</item>
     </plurals>
     <string name="vault_import_failure_detail">%1$s：%2$s</string>
+    <plurals name="vault_import_left_out">
+        <item quantity="other">%d 个未导入：保险库已锁定</item>
+    </plurals>
     <plurals name="vault_originals_kept">
         <item quantity="other">%d 个原始文件未删除</item>
     </plurals>
