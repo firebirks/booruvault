@@ -8,6 +8,12 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 
 ### Fixed
 - A backup no longer leaves out, without saying so, what the phone could not read. A file that could not be opened was taken for one deleted meanwhile, and a vault folder that could not be listed for an empty one, and the backup still said it had succeeded. It now stops and says it failed.
+- Turning biometric unlock on, or using it, no longer closes the app on Android 8 and on the Android 9 phones where the biometric library shows a dialog of its own: that dialog refused the app's theme.
+- Deleting the vault takes its header first, before the setup screen appears. A deletion cut short could leave the header, and the old password then opened what was left; or leave files that the next vault took in, whose space was never given back and which every backup carried. What a deletion did not reach now goes as the next vault is made, and the biometric key in the phone's Keystore goes with the vault.
+- Re-sealing the vault, after a password change or an upgrade, stops after five tries at a file that cannot be written, on a full phone for one. It went over the whole vault again about once a second for as long as the vault was open. The old keys are kept, Settings says how many files are held back, and the next unlock tries again, as the README said it did.
+- A vault whose folder cannot be listed for a moment no longer shows as empty, nor is the empty list saved over the good one. A `vault.json` that cannot be looked at no longer passes for a vault that is not there.
+- An export of a single file that fails halfway no longer leaves the part already written, unencrypted, where it was being saved: it is deleted, or emptied where it cannot be. The message names the storage rather than the network.
+- Creating a vault on a phone short of memory says so rather than closing the app.
 
 ## [0.8.1] - 2026-12-16
 
