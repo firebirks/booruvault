@@ -37,6 +37,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -67,6 +68,71 @@ class VaultTest {
         assertEquals(VaultState.Missing, vault.state.value)
         vault.create("fresh start".toCharArray(), fastKdf)
         assertTrue(vault.state.value is VaultState.Unlocked)
+    }
+
+    @Test
+    fun aNewVaultTakesInNothingADeletionCutShortLeftBehind() = runBlocking {
+        val root = tmp.newFolder()
+        // What is left when the app ends after the header went and before the rest did.
+        val left = listOf("meta/a", "media/a", "thumbs/a", "config.bin", "index.bin", "format-3").map { File(root, it) }
+        left.forEach {
+            it.parentFile!!.mkdirs()
+            it.writeText("sealed to a key that is gone")
+        }
+        val vault = VaultManager(root, json)
+        assertEquals(VaultState.Missing, vault.state.value)
+        vault.create("pw".toCharArray(), fastKdf)
+        assertEquals(listOf("vault.json"), root.list()!!.toList())
+        assertTrue(VaultManager(root, json).unlock("pw".toCharArray()))
+    }
+
+    @Test
+    fun aDeletionTakesTheHeaderFirstAndTheKeystoreKeyWithIt() = runBlocking {
+        val root = tmp.newFolder()
+        val media = File(root, "media/a")
+        val dropped = java.util.concurrent.atomic.AtomicInteger()
+        lateinit var vault: VaultManager
+        vault = VaultManager(root, json, onBiometricDropped = {
+            dropped.incrementAndGet()
+            // Were the app to end here, nothing would be left that a password opens.
+            assertFalse(File(root, "vault.json").exists())
+            assertEquals(VaultState.Missing, vault.state.value)
+            assertTrue(media.exists())
+        })
+        vault.create("pw".toCharArray(), fastKdf)
+        media.parentFile!!.mkdirs()
+        media.writeText("sealed")
+        assertEquals(0, dropped.get())
+        vault.destroy()
+        assertEquals(1, dropped.get())
+        assertFalse(root.exists())
+    }
+
+    @Test
+    fun aHeaderThatCannotBeLookedAtIsNotAVaultStillToBeMade() = runBlocking {
+        val root = tmp.newFolder()
+        VaultManager(root, json).create("pw".toCharArray(), fastKdf)
+        val header = File(root, "vault.json")
+        val missing = VaultManager(tmp.newFolder(), json)
+        assertEquals(VaultState.Missing, missing.state.value)
+        // The folder lets nothing in it be looked at: the header seems not to exist.
+        assertTrue(root.setExecutable(false))
+        try {
+            // Root looks at anything: there the case cannot be made.
+            assumeFalse(header.exists())
+            val vault = VaultManager(root, json)
+            assertEquals(VaultState.Damaged, vault.state.value)
+            try {
+                vault.create("another".toCharArray(), fastKdf)
+                fail("a new vault must not be written over one that may be there")
+            } catch (_: IllegalStateException) {
+            }
+            root.setExecutable(true)
+            vault.reread()
+            assertTrue(vault.unlock("pw".toCharArray()))
+        } finally {
+            root.setExecutable(true)
+        }
     }
 
     @Test

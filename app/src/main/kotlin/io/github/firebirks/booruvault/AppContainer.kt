@@ -91,7 +91,7 @@ class AppContainer(private val context: Context) {
     }
 
     private val vaultDir = File(context.filesDir, "vault")
-    // The Keystore key of a biometric copy an upgrade or a password change dropped opens nothing any more.
+    // The Keystore key of a biometric copy that an upgrade, a password change or a deletion dropped opens nothing any more.
     val vault = VaultManager(vaultDir, json, onBiometricDropped = BiometricKey::delete)
     val settings = SettingsRepository(vaultDir, vault, json, scope)
 

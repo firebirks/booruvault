@@ -768,7 +768,6 @@ internal fun DestroyVaultDialog(onDismiss: () -> Unit) {
                 container.backups.cancel()
                 scope.launch {
                     container.vault.destroy()
-                    BiometricKey.delete()
                     onDismiss()
                 }
             }) { Text(stringResource(R.string.delete_vault_confirm), color = MaterialTheme.colorScheme.error) }

@@ -1,5 +1,6 @@
 package io.github.firebirks.booruvault.vault
 
+import io.github.firebirks.booruvault.util.isAbsent
 import io.github.firebirks.booruvault.util.moveOver
 import io.github.firebirks.booruvault.vault.crypto.Aead
 import io.github.firebirks.booruvault.vault.crypto.BoxFormatException
@@ -158,8 +159,9 @@ class VaultManager(
     private val decodingRetiredContent: (RetiredKey) -> Unit = {},
     /**
      * Called once a header written by an upgrade or a password change has dropped the biometric
-     * copy of the key: the Keystore key that wrapped it opens nothing the vault uses any more, and
-     * goes too. The app deletes it; a failure here changes nothing of the vault.
+     * copy of the key, or the vault has been deleted: the Keystore key that wrapped it opens
+     * nothing the vault uses any more, and goes too. The app deletes it; a failure here changes
+     * nothing of the vault.
      */
     private val onBiometricDropped: () -> Unit = {},
 ) {
@@ -328,10 +330,15 @@ class VaultManager(
 
     val biometricIv: ByteArray? get() = header?.biometricIv?.fromBase64()
 
-    /** [password] is wiped by every method that takes one. */
+    /**
+     * Makes a new vault, open, where there is none. Whatever is left in its folder, by a deletion
+     * cut short for one, belongs to no vault and goes first: the new one would otherwise take it
+     * in, and carry files that nothing opens. [password] is wiped by every method that takes one.
+     */
     suspend fun create(password: CharArray, kdf: KdfParams = Kdf.newParams()) = mutex.withLock {
         withContext(Dispatchers.Default) {
-            check(header == null && !headerFile.exists()) { "vault already exists" }
+            // A header that could not be looked at is not one that is not there: the folder is about to be cleared.
+            check(header == null && _state.value == VaultState.Missing && headerFile.isAbsent()) { "vault already exists" }
             val pair = HybridKem.generate()
             val created = try {
                 val kek = try {
@@ -351,6 +358,7 @@ class VaultManager(
                     publicKey = pair.publicKey.encoded.toBase64(),
                     wrappedPrivateKey = wrapped.toBase64(),
                 ).also {
+                    root.deleteRecursively()
                     root.mkdirs()
                     writeHeader(it)
                 }
@@ -847,7 +855,7 @@ class VaultManager(
      */
     suspend fun adopt(staged: File) = mutex.withLock {
         withContext(Dispatchers.IO) {
-            check(header == null && _state.value == VaultState.Missing && !headerFile.exists()) { "vault already exists" }
+            check(header == null && _state.value == VaultState.Missing && headerFile.isAbsent()) { "vault already exists" }
             val read = readHeader(File(staged, headerFile.name)) ?: throw VaultHeaderException("no vault header to restore")
             val adopted = read.copy(biometricWrapped = null, biometricIv = null)
             writeHeader(adopted, staged)
@@ -860,14 +868,21 @@ class VaultManager(
         }
     }
 
-    /** Deletes the vault and everything in it. Irreversible. */
+    /**
+     * Deletes the vault and everything in it. Irreversible. The header goes first, before the vault
+     * is said to be missing: a deletion cut short from there on leaves nothing any password opens,
+     * and what it did not reach goes as the next vault is made. The Keystore key of a biometric
+     * copy goes from here too, as the screen that asked for the deletion may not outlive it.
+     */
     suspend fun destroy() = mutex.withLock {
         withContext(Dispatchers.IO) {
             val unlocked = _state.value as? VaultState.Unlocked
+            headerFile.delete()
             _state.value = VaultState.Missing
             publishHeader(null)
             forgetUpgradeState()
             unlocked?.keys?.destroyPrivateKeys()
+            runCatching { onBiometricDropped() }
             root.deleteRecursively()
         }
     }
@@ -1009,11 +1024,12 @@ class VaultManager(
     }
 
     /**
-     * Null when there is no header; throws when there is one this app cannot use, so that the
-     * vault is reported as damaged at start rather than failing at the unlock, or crashing.
+     * Null when there is certainly no header; throws when there is one this app cannot use, or one
+     * that could not be looked at, so that the vault is reported as damaged at start rather than
+     * failing at the unlock, or crashing, or passing for one still to be made.
      */
     private fun readHeader(from: File = headerFile): VaultHeader? {
-        val file = from.takeIf { it.exists() } ?: return null
+        val file = from.takeUnless { it.isAbsent() } ?: return null
         val read = json.decodeFromString(VaultHeader.serializer(), file.readText())
         if (read.version != 1 && read.version != VaultHeader.CURRENT) {
             throw VaultHeaderException("vault header version ${read.version} is not known to this app")
