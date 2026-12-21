@@ -265,13 +265,15 @@ class GeckoEngine(private val context: Context) {
     /**
      * Hands the sessions the cookies the vault keeps for [url], before the page loads: each one
      * HttpOnly, whatever the site set. Reading a page needs no script of it to reach a login, and a
-     * script that cannot reach a clearance cannot write one over it either.
+     * script that cannot reach a clearance cannot write one over it either. With [asSet], each as
+     * the site set it instead: where the user is the one at the page, its scripts may have a
+     * preference to read, or to change.
      */
-    suspend fun setCookies(url: String, cookies: List<Cookie>) {
+    suspend fun setCookies(url: String, cookies: List<Cookie>, asSet: Boolean = false) {
         if (cookies.isEmpty()) return
         val list = JSONArray()
         cookies.forEach {
-            val cookie = JSONObject().put("url", url).put("name", it.name).put("value", it.value).put("secure", it.secure).put("httpOnly", true)
+            val cookie = JSONObject().put("url", url).put("name", it.name).put("value", it.value).put("secure", it.secure).put("httpOnly", !asSet || it.httpOnly)
             if (!it.hostOnly) cookie.put("domain", it.domain)
             list.put(cookie)
         }

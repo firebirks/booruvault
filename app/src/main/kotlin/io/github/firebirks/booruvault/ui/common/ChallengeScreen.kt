@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.launch
+import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
@@ -187,6 +188,9 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
 
     suspend fun cleared(url: String): Boolean = clearance(url) == true
 
+    // What the session was handed to start with, as the engine then held it.
+    var begunWith by remember { mutableStateOf(emptyList<Cookie>()) }
+
     fun finish(solved: Boolean, record: Boolean = solved) {
         if (!closed.compareAndSet(false, true)) return
         // What the page earned belongs to the route it loaded along, and only while that holds.
@@ -199,8 +203,13 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
             val recorded = record && routeHeld
             try {
                 if (recorded && loadedAlong != null) {
-                    val earned = runCatching { gecko.cookiesFor(site, origin, request.url, last) }.getOrDefault(emptyList())
-                    cookies.recordClearance(loadedAlong, host, userAgent, earned)
+                    // Cookies that could not be read say nothing: what is kept stays as it is.
+                    val earned = runCatching { gecko.cookiesFor(site, origin, request.url, last) }.getOrNull()
+                    when {
+                        earned == null -> Unit
+                        browse -> cookies.recordVisit(loadedAlong, host, userAgent, earned, begunWith)
+                        else -> cookies.recordClearance(loadedAlong, host, userAgent, earned)
+                    }
                     // The request that follows is to leave Tor where the browser just did.
                     container.freshConnections()
                 }
@@ -326,17 +335,37 @@ fun ChallengeScreen(request: ChallengeRequest, onClose: (solved: Boolean) -> Uni
         }
         opened.contentDelegate = object : GeckoSession.ContentDelegate {
             // A heavy page can take its process down; close the browser rather than the app. A
-            // visit for a login keeps what it brought, as it does on every other way out.
-            override fun onCrash(session: GeckoSession) = finish(browse)
+            // visit for a login keeps what it brought, as it does on every other way out; what is no
+            // longer there went with the session, and says nothing of a logout.
+            override fun onCrash(session: GeckoSession) {
+                begunWith = emptyList()
+                finish(browse)
+            }
 
-            override fun onKill(session: GeckoSession) = finish(browse)
+            override fun onKill(session: GeckoSession) = onCrash(session)
         }
-        // The app reads none of this browser's pages, and the store starts empty of what an
-        // earlier session left.
-        gecko.ignorePages(opened)
-        gecko.clearPrivateCookies()
-        opened.load(if (exact) guardedLoad(target) else GeckoSession.Loader().uri(target))
-        session = opened
+        var handed = false
+        try {
+            // The app reads none of this browser's pages, and the store starts empty of what an
+            // earlier session left.
+            gecko.ignorePages(opened)
+            gecko.clearPrivateCookies()
+            // A visit to browse or log in goes on from the session the site knows the user by. One
+            // for a check starts without: what it brings back is not taken over that session.
+            val along = route?.getOrNull()
+            val start = origin.toHttpUrlOrNull()
+            if (browse && along != null && along == container.tor.route && start != null) runCatching {
+                gecko.setCookies(origin, cookies.keptCookies(along, start), asSet = true)
+                begunWith = gecko.cookiesFor(site, origin)
+            }
+            // Closed while the engine was being asked: this session is no one's any more.
+            if (closed.get()) return@LaunchedEffect
+            opened.load(if (exact) guardedLoad(target) else GeckoSession.Loader().uri(target))
+            session = opened
+            handed = true
+        } finally {
+            if (!handed) opened.close()
+        }
     }
 
     // Leaving the screen any other way closes the session too, and keeps nothing.

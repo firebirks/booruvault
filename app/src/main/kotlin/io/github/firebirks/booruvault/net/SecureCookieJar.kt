@@ -235,23 +235,48 @@ class SecureCookieJar(
     }
 
     /**
-     * Keeps what the user earned in the built-in browser, which loaded along [route], for that
-     * route; the browser's own copy goes with its session. The browser's [userAgent] goes with
-     * the site's cookies, and only with some: a visit that brought nothing back, a cookie read
-     * that failed among them, leaves the site's requests under their own name.
+     * Keeps what a visit to pass a check earned in the built-in browser, which loaded along
+     * [route], for that route; the browser's own copy goes with its session. Such a visit starts
+     * with no cookies, so the site takes it for a stranger's and hands it a session of its own:
+     * the clearance is kept, and what is new, but a cookie already kept, a login above all, stays
+     * as it is. The browser's [userAgent] goes with the site's cookies, and only with some: a visit
+     * that brought nothing back leaves the site's requests under their own name.
      */
-    fun recordClearance(route: Route, host: String, userAgent: String, webCookies: List<Cookie>) {
+    fun recordClearance(route: Route, host: String, userAgent: String, webCookies: List<Cookie>) = record(route, host, userAgent) { jar ->
+        val now = System.currentTimeMillis()
+        val kept = jar.cookies.filter { it.expiresAt > now }.mapTo(HashSet()) { it.key() }.apply { retainAll(jar.kept) }
+        webCookies.filter { it.name == Challenge.CLEARANCE_COOKIE || it.key() !in kept }.forEach { jar.keep(it) }
+    }
+
+    /**
+     * Keeps what a visit to browse or log in left in the built-in browser, as [recordClearance]
+     * does, but over what was kept: the visit went on from it, and holds the later word. What it
+     * began with, [begunWith], and no longer holds, the site took back, as when the user logs out:
+     * that is forgotten here too, unless an answer has renewed it since.
+     */
+    fun recordVisit(route: Route, host: String, userAgent: String, webCookies: List<Cookie>, begunWith: List<Cookie>) = record(route, host, userAgent) { jar ->
+        val held = webCookies.mapTo(HashSet()) { it.key() }
+        for (gone in begunWith.filter { it.key() !in held }) {
+            if (jar.cookies.removeAll { it.key() == gone.key() && it.value == gone.value }) jar.kept -= gone.key()
+        }
+        webCookies.forEach { jar.keep(it) }
+        jar.dropAgentsWithoutCookies()
+    }
+
+    private fun record(route: Route, host: String, userAgent: String, change: (RouteJar) -> Unit) {
         synchronized(lock) {
             if (!loaded) return
             val jar = jars.getValue(route)
             val site = siteOf(host)
-            webCookies.forEach {
-                jar.put(it)
-                jar.kept += it.key()
-            }
+            change(jar)
             if (jar.cookies.any { it.key() in jar.kept && siteOf(it.domain) == site }) jar.userAgents[site] = userAgent
         }
         saves.trySend(Unit)
+    }
+
+    private fun RouteJar.keep(cookie: Cookie) {
+        put(cookie)
+        kept += cookie.key()
     }
 
     /** Drops the in-memory copy once nothing needs it while the vault is locked. */
@@ -267,7 +292,7 @@ class SecureCookieJar(
         }
     }
 
-    /** The kept cookies of [route] for [url], for the hidden browser's session. */
+    /** The kept cookies of [route] for [url], for a browser's session to start with. */
     fun keptCookies(route: Route, url: HttpUrl): List<Cookie> = synchronized(lock) {
         if (!loaded) return emptyList()
         val jar = jars.getValue(route)
@@ -295,8 +320,7 @@ class SecureCookieJar(
                     kept?.value == cookie.value -> Unit
                     cookie.name == Challenge.CLEARANCE_COOKIE -> {
                         if (!settled || siteOf(cookie.domain) != site) continue
-                        jar.put(cookie)
-                        jar.kept += cookie.key()
+                        jar.keep(cookie)
                         jar.userAgents[site] = userAgent
                         changed = true
                     }

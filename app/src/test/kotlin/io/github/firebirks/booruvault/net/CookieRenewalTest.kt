@@ -201,6 +201,67 @@ class CookieRenewalTest {
     }
 
     @Test
+    fun aCheckLeavesTheLoginKeptAndBringsItsClearance() = runBlocking {
+        val jar = jarWithLogin(inThirtyDays)
+        jar.recordClearance(Route.DIRECT, board.host, "webview", listOf(browserCookie("cf_clearance", "old", board, domain = "donmai.us")))
+
+        // Passed as a stranger: the site gave the visit a session of its own.
+        jar.recordClearance(
+            Route.DIRECT,
+            board.host,
+            "gecko",
+            listOf(
+                browserCookie("session", "stranger", board),
+                browserCookie("cf_clearance", "new", board, domain = "donmai.us"),
+                browserCookie("theme", "dark", board),
+            ),
+        )
+
+        assertEquals(mapOf("session" to "login", "cf_clearance" to "new", "theme" to "dark"), jar.keptCookies(Route.DIRECT, board).associate { it.name to it.value })
+        assertEquals("gecko", jar.userAgentFor(Route.DIRECT, board.host))
+    }
+
+    @Test
+    fun aCheckTakesTheSessionOfALoginThatRanOut() = runBlocking {
+        val jar = jarWithLogin(System.currentTimeMillis() + 1_000)
+        delay(1_200)
+
+        jar.recordClearance(Route.DIRECT, board.host, "gecko", listOf(browserCookie("session", "stranger", board)))
+
+        assertEquals("stranger", jar.keptCookies(Route.DIRECT, board).single().value)
+    }
+
+    @Test
+    fun aVisitToLogInTakesThePlaceOfTheLoginKept() = runBlocking {
+        val jar = jarWithLogin(inThirtyDays)
+        val begun = jar.keptCookies(Route.DIRECT, board)
+
+        jar.recordVisit(Route.DIRECT, board.host, "gecko", listOf(browserCookie("session", "another", board)), begun)
+
+        assertEquals("another", jar.keptCookies(Route.DIRECT, board).single().value)
+        assertEquals("gecko", jar.userAgentFor(Route.DIRECT, board.host))
+    }
+
+    @Test
+    fun aLogoutInAVisitForgetsTheLoginKept() = runBlocking {
+        val jar = jarWithLogin(inThirtyDays)
+        val begun = jar.keptCookies(Route.DIRECT, board)
+
+        // Renewed by an answer while the visit was on: not what the visit gave up.
+        jar.answer("session=renewed; Path=/")
+        jar.recordVisit(Route.DIRECT, board.host, "gecko", emptyList(), begun)
+        assertEquals("renewed", jar.keptCookies(Route.DIRECT, board).single().value)
+
+        // A visit whose cookies the engine never took gives up none.
+        jar.recordVisit(Route.DIRECT, board.host, "gecko", emptyList(), emptyList())
+        assertEquals("renewed", jar.keptCookies(Route.DIRECT, board).single().value)
+
+        jar.recordVisit(Route.DIRECT, board.host, "gecko", emptyList(), jar.keptCookies(Route.DIRECT, board))
+        assertTrue(jar.cookiesFor(Route.DIRECT, board).isEmpty())
+        assertEquals("nothing is left to go under the browser's name", null, jar.userAgentFor(Route.DIRECT, board.host))
+    }
+
+    @Test
     fun aVisitThatBroughtNothingBackLeavesNoName() = runBlocking {
         val jar = jarWithLogin(inThirtyDays)
 
