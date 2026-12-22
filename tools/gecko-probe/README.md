@@ -103,6 +103,10 @@ On 2026-12-16 it passed in one run on GeckoView 162.0.20261214154921, which is F
 its own preferences Gecko tried four of those five hosts, Safe Browsing's not among them; with the
 app's it made no connection, and nothing was sent on the phone's networks.
 
+On 2026-12-22 it passed in one run on GeckoView 162.0.20261218144139, which is Firefox 162.0.2, with
+the same outcome: the same four hosts with Gecko's own preferences, no connection and no byte on the
+phone's networks with the app's.
+
 ## What it would cost
 
 - **Size:** the debug APK, for arm64 alone, is about 105 MB; the app's release APK is about 5 MB.
