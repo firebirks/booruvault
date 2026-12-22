@@ -98,7 +98,12 @@ fun SourcesScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.sources_add)) })
+            // The button keeps its text from screen readers: its name is the icon's.
+            ExtendedFloatingActionButton(
+                onClick = { adding = true },
+                icon = { Icon(Icons.Outlined.Add, stringResource(R.string.sources_add)) },
+                text = { Text(stringResource(R.string.sources_add)) },
+            )
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->

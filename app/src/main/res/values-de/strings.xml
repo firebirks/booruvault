@@ -407,7 +407,7 @@
         <item quantity="one">%1$d von %2$d Datei unverschlüsselt nach %3$s exportiert. Die übrigen konnten nicht geschrieben werden: %4$s</item>
         <item quantity="other">%1$d von %2$d Dateien unverschlüsselt nach %3$s exportiert. Die übrigen konnten nicht geschrieben werden: %4$s</item>
     </plurals>
-    <string name="vault_export_folder_fallback">den Ordner</string>
+    <string name="vault_export_folder_fallback">dem gewählten Ordner</string>
     <string name="vault_exported_one">Unverschlüsselt exportiert</string>
     <string name="vault_details">Details</string>
     <string name="vault_export_clear">Unverschlüsselt exportieren</string>

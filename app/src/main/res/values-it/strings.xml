@@ -430,7 +430,7 @@
         <item quantity="many">%1$d file su %2$d esportati in chiaro in %3$s. Gli altri non sono stati scritti: %4$s</item>
         <item quantity="other">%1$d file su %2$d esportati in chiaro in %3$s. Gli altri non sono stati scritti: %4$s</item>
     </plurals>
-    <string name="vault_export_folder_fallback">la cartella</string>
+    <string name="vault_export_folder_fallback">una cartella</string>
     <string name="vault_exported_one">Esportato in chiaro</string>
     <string name="vault_details">Dettagli</string>
     <string name="vault_export_clear">Esporta in chiaro</string>

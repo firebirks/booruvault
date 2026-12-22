@@ -24,6 +24,8 @@ Each release also has a short text, at most 500 characters, in `fastlane/metadat
 - A web page served at a file's address, an error or a login page for one, is no longer saved in the vault as that file: the download fails as a bad answer. On plain web pages, a link to a wiki's page about a file, such as `/wiki/File:Photo.jpg`, is no longer taken for the file.
 - A post deleted from the vault can be downloaded again while its earlier download is still listed, and no longer shows as saved. So can one a content filter turned away, once the filter is lifted. The new download takes the old one's place in the list.
 - Passing a site's anti-bot check no longer logs the user out of it. The browser opens for a check with no cookies, and the session the site gave that visit was kept over the login's. A check now brings its clearance and what is new, and leaves the cookies already kept. Opened to browse or log in, the built-in browser starts with the site's kept cookies, so it is already logged in, and logging out there is taken too.
+- The button that adds a source has a name for screen readers, which found it without one.
+- In Italian, Portuguese and German, the message of an export whose folder is not named, as after a lock, is no longer ungrammatical.
 
 ## [0.8.1] - 2026-12-16
 

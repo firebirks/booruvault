@@ -430,7 +430,7 @@
         <item quantity="many">%1$d de %2$d arquivos exportados sem criptografia em %3$s. Os demais não puderam ser gravados: %4$s</item>
         <item quantity="other">%1$d de %2$d arquivos exportados sem criptografia em %3$s. Os demais não puderam ser gravados: %4$s</item>
     </plurals>
-    <string name="vault_export_folder_fallback">a pasta</string>
+    <string name="vault_export_folder_fallback">uma pasta</string>
     <string name="vault_exported_one">Exportado sem criptografia</string>
     <string name="vault_details">Detalhes</string>
     <string name="vault_export_clear">Exportar sem criptografia</string>
