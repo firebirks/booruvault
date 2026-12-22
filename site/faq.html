@@ -118,7 +118,7 @@
         <summary>Which sites does it support?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
         <div>
           <p>Sites built on the Danbooru, Moebooru, Gelbooru and e926 APIs, for example Safebooru, Danbooru, e926, Konachan.net and Gelbooru, plus sites the app reads from their web pages.</p>
-          <p>Any other site can be added by its URL.</p>
+          <p>Any other site can be added by its <code>https://</code> address, or an <code>.onion</code> one. A plain <code>http://</code> address is refused, because anyone along the way could read what passes.</p>
         </div>
       </details>
       <details class="qa">
@@ -127,7 +127,7 @@
       </details>
       <details class="qa">
         <summary>Why do some sites keep asking for anti-bot checks?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>
-        <div><p>That's Cloudflare, and through Tor it asks more often. Open the site once in the built-in browser and pass the check; the clearance is kept in the vault, sealed, for up to 30 days, for the route you passed it on.</p></div>
+        <div><p>That's Cloudflare, and through Tor it asks more often. Open the site once in the built-in browser and pass the check; the clearance is kept in the vault, sealed, for up to 30 days, for the route you passed it on. If you were logged in to the site, you stay logged in.</p></div>
       </details>
       <details class="qa">
         <summary>How do I report a bug or a broken site?<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></summary>

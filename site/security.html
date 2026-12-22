@@ -243,6 +243,7 @@
     <li>A local listener is not trusted as Tor until check.torproject.org confirms the exit.</li>
     <li>The port is a setting, 9050 by default. It is never taken from a broadcast, which any app could send.</li>
     <li>The built-in browser's engine takes the same route through its own settings: every request to Orbot's port, the phone's own addresses included, no lookup of its own, no fallback. If it did not take them, it does not open.</li>
+    <li>With Tor or without, a plain <code>http://</code> address is refused, whether you type it or a link or redirect leads to it. Only an <code>.onion</code> address may be <code>http://</code>: Tor alone reaches it, and encrypts what passes up to the site itself.</li>
     <li>What a site hands out along one route, cookies, anti-bot passes and TLS sessions, is never shown along the other.</li>
     <li>External links open in Tor Browser. Without it, a link can only be copied, unless a <a href="#risky">risky option</a> is on.</li>
   </ul>
@@ -273,6 +274,7 @@
         <li><span>Lifetime</span><span>30 days at most</span></li>
         <li><span>Cloudflare clearance</span><span>Scoped to the registrable domain</span></li>
         <li><span>Every other cookie</span><span>Scoped to the single host it came from</span></li>
+        <li><span>Logins</span><span>Kept when you pass an anti-bot check</span></li>
         <li><span>Routes</span><span>One set for Tor, one for direct</span></li>
         <li><span>Stored in</span><span><code>cookies.bin</code>, sealed</span></li>
       </ul>
