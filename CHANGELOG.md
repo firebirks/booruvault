@@ -4,7 +4,7 @@ All notable changes to BooruVault. The format follows [Keep a Changelog](https:/
 
 Each release also has a short text, at most 500 characters, in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`, under the release's own version code: it is what F-Droid shows and what the GitHub release says.
 
-## [Unreleased]
+## [0.8.2] - 2026-12-22
 
 ### Changed
 - Plain `http://` sites are refused, and the app says why, when a source is added or changed and when a page is opened from its address. Such a source could be added, and then never loaded on Android 9 and later, which refuse unencrypted connections, with only a network error to show for it. A source kept from before says the reason too, and on Android 8, where it did load, it no longer does: change its address to `https://` if the site has one.
@@ -268,6 +268,7 @@ First release.
 - A built-in browser for logins and anti-bot checks.
 - 20 languages.
 
+[0.8.2]: https://github.com/firebirks/booruvault/releases/tag/v0.8.2
 [0.8.1]: https://github.com/firebirks/booruvault/releases/tag/v0.8.1
 [0.8.0]: https://github.com/firebirks/booruvault/releases/tag/v0.8.0
 [0.7.0]: https://github.com/firebirks/booruvault/releases/tag/v0.7.0
